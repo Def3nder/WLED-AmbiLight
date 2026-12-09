@@ -29,7 +29,10 @@ def main(argv=None) -> None:
     cfg = Config.load(args.config)
     if not os.path.exists(args.config):
         cfg.save(args.config)
-    source = open_source(args.source or cfg.camera, cfg)
+    try:
+        source = open_source(args.source or cfg.camera, cfg)
+    except RuntimeError as e:
+        raise SystemExit(f"Fehler: {e}") from None
     app = Ambilight(cfg, args.config, source, send=not args.no_send)
     bridge = HomeAssistantBridge(app)  # idle until MQTT is enabled in the settings
     bridge.start()

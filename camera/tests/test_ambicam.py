@@ -217,6 +217,39 @@ class LetterboxTest(unittest.TestCase):
         self.assertIn(kept[1], (19, 20))  # the 3×3 blur may take one row
 
 
+class CameraErrorTest(unittest.TestCase):
+    """Without a camera the program says what to do instead of printing a library traceback."""
+
+    def test_missing_pi_camera_gives_readable_exit(self):
+        import types
+        from unittest import mock
+
+        from ambicam.__main__ import main
+
+        fake = types.ModuleType("picamera2")
+
+        class Picamera2:
+            def __init__(self):
+                raise RuntimeError('No camera number 0 found - use "rpicam-hello --list-cameras"')
+
+        fake.Picamera2 = Picamera2
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(sys.modules, {"picamera2": fake}):
+            with self.assertRaises(SystemExit) as ctx:
+                main(["--config", os.path.join(d, "c.json"), "--source", "picamera"])
+        self.assertIn("Keine Raspberry-Pi-Kamera gefunden", str(ctx.exception))
+        self.assertIn("--source sim", str(ctx.exception))
+
+    def test_missing_picamera2_package(self):
+        from unittest import mock
+
+        from ambicam.sources import PiCameraSource
+
+        with mock.patch.dict(sys.modules, {"picamera2": None}):
+            with self.assertRaises(RuntimeError) as ctx:
+                PiCameraSource(Config())
+        self.assertIn("python3-picamera2", str(ctx.exception))
+
+
 class ConfigTest(unittest.TestCase):
     def test_round_trip_and_coercion(self):
         cfg = Config()

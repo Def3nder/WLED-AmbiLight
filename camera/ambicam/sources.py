@@ -31,9 +31,19 @@ class PiCameraSource(FrameSource):
     supports_controls = True
 
     def __init__(self, cfg: Config) -> None:
-        from picamera2 import Picamera2  # only available on the Pi
-
-        self.cam = Picamera2()
+        try:
+            from picamera2 import Picamera2  # only available on the Pi
+        except ImportError:
+            raise RuntimeError("picamera2 fehlt – auf dem Pi: sudo apt install python3-picamera2 "
+                               "(und kein Python aus einer venv ohne --system-site-packages)") from None
+        try:
+            self.cam = Picamera2()
+        except (RuntimeError, IndexError) as e:
+            raise RuntimeError(
+                "Keine Raspberry-Pi-Kamera gefunden. Pi ausschalten, Kamerakabel an beiden Enden prüfen "
+                "(am Pi 5 das 22-polige Adapterkabel), dann `rpicam-hello --list-cameras` ausführen. "
+                "Zum Testen ohne Kamera: --source sim --no-send"
+            ) from e
         period = int(1_000_000 / max(1, cfg.fps))
         conf = self.cam.create_video_configuration(
             main={"size": (cfg.camera_width, cfg.camera_height), "format": "RGB888"},  # memory order B,G,R
