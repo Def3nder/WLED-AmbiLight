@@ -1,0 +1,19 @@
+# Autostart auf dem Raspberry Pi. Der Teil nach dem @ ist der Benutzername:
+#   sudo cp deploy/ambicam@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now ambicam@$USER
+# Erwartet das Programm unter /home/<benutzer>/ambicam (Inhalt des Ordners camera/).
+[Unit]
+Description=AmbiCam – Kamera-Ambilight für WLED (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=%i
+WorkingDirectory=/home/%i/ambicam
+ExecStart=/usr/bin/python3 -m ambicam --config /home/%i/ambicam/config.json
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

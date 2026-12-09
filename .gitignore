@@ -1,0 +1,16 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+raspberry_pi_images/
+# Testergebnisse enthalten Bildschirmfotos vom TV – nicht einchecken
+results/
+graft/.cache/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# Python / AmbiCam: lokale Einstellung kann WLAN-Adressen und Token enthalten
+__pycache__/
+camera/config.json

@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AmbiCam</title>
+<style>
+  :root {
+    --bg: #101317; --panel: #181c22; --line: #2a3039; --text: #e6e9ee; --muted: #9aa3af;
+    --accent: #ffb547; --ok: #4ade80; --bad: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0 8px 0 0; letter-spacing: .02em; }
+  .chip { padding: 3px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chip.ok { color: var(--ok); } .chip.bad { color: var(--bad); }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 20px; padding: 20px 24px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  section + section { margin-top: 20px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  .hint { color: var(--muted); margin: 0 0 10px; min-height: 2.9em; }
+  .cam { position: relative; line-height: 0; background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; }
+  .cam img { width: 100%; height: 100%; object-fit: fill; display: block; }
+  .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button { background: #232934; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #1b1305; border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  #ledview { width: 100%; aspect-ratio: 16 / 10; display: block; background: #0b0d10; border-radius: 6px; }
+  #rect { width: 100%; image-rendering: pixelated; border-radius: 6px; margin-top: 12px; background: #000; display: none; }
+  form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  fieldset { border: 0; padding: 0; margin: 0; display: contents; }
+  legend { grid-column: 1 / -1; color: var(--accent); font-weight: 600; margin-top: 8px; }
+  label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+  label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+  input, select { background: #0f1216; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; min-width: 0; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #msg { margin-top: 12px; min-height: 1.4em; color: var(--muted); }
+  #msg.err { color: var(--bad); } #msg.ok { color: var(--ok); }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>AmbiCam</h1>
+  <span class="chip" id="fps">– B/s</span>
+  <span class="chip" id="wled">WLED –</span>
+  <span class="chip" id="mqtt" hidden></span>
+  <span class="chip bad" id="drift" hidden title="Der ausgeschaltete TV liegt nicht mehr dort, wo die Ecken sind">Kamera verschoben? Neu einmessen</span>
+  <span class="chip bad" id="err" hidden></span>
+  <span class="spacer"></span>
+  <label class="check"><input type="checkbox" id="enabled"> Ambilight an</label>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Kamerabild</h2>
+      <p class="hint" id="cornerHint"></p>
+      <div class="cam"><img id="snap" alt=""><canvas id="overlay"></canvas></div>
+      <div class="row">
+        <button class="primary" id="saveCorners" disabled>Ecken übernehmen</button>
+        <button id="zoom">Zoom auf Bildschirm</button>
+        <button id="resetCorners">Ecken neu setzen</button>
+        <button id="autodetect" title="TV ausgeschaltet bei hellem Raum oder TV zeigt das weiße Testbild">Ecken automatisch erkennen</button>
+      </div>
+    </section>
+    <section>
+      <h2>Einmessen</h2>
+      <p class="hint">Am einfachsten: „Alles automatisch einmessen“ – der Pi schaltet die Testbilder per adb selbst
+        (TV-Adresse unten in den Einstellungen). Von Hand: Testbild am TV zeigen (Test-App → „Testbilder“) und messen.</p>
+      <div class="row">
+        <button class="primary" id="calAuto">Alles automatisch einmessen (per adb)</button>
+        <button id="driftCheck" title="Funktioniert, wenn der TV aus und der Raum hell ist">Auf Verschiebung prüfen</button>
+      </div>
+      <div class="row">
+        <button data-cal="black">Schwarzwert messen (TV zeigt Schwarz)</button>
+        <button data-cal="white">Weißabgleich messen (TV zeigt Weiß)</button>
+        <button data-cal="camera-awb" class="camonly">Kamera-Weißabgleich (TV zeigt Weiß)</button>
+        <button id="sides">LED-Seiten prüfen</button>
+        <button id="wledInfo">WLED prüfen</button>
+      </div>
+      <div id="msg" role="status"></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>LEDs</h2>
+      <canvas id="ledview"></canvas>
+      <img id="rect" alt="Entzerrter Bildschirm">
+    </section>
+    <section>
+      <h2>Einstellungen</h2>
+      <form id="settings">
+        <fieldset><legend>WLED</legend>
+          <label>Adresse (IP oder Name)<input name="wled_host" placeholder="192.168.1.50"></label>
+          <label>Rückfall nach (s)<input name="wled_timeout_s" type="number" min="1" max="255"></label>
+        </fieldset>
+        <fieldset><legend>LED-Kette (vom Sofa aus gesehen)</legend>
+          <label>Oben<input name="leds_top" type="number" min="0"></label>
+          <label>Rechts<input name="leds_right" type="number" min="0"></label>
+          <label>Unten<input name="leds_bottom" type="number" min="0"></label>
+          <label>Links<input name="leds_left" type="number" min="0"></label>
+          <label>LED 1 sitzt an der Ecke<select name="start_corner">
+            <option value="bottom-left">unten links</option><option value="bottom-right">unten rechts</option>
+            <option value="top-left">oben links</option><option value="top-right">oben rechts</option></select></label>
+          <label>Richtung<select name="clockwise"><option value="true">im Uhrzeigersinn</option><option value="false">gegen den Uhrzeigersinn</option></select></label>
+          <label>Versatz (LEDs)<input name="offset" type="number"></label>
+        </fieldset>
+        <fieldset><legend>Abtastung</legend>
+          <label>Randtiefe (% der Bildhöhe)<input name="depth_percent" type="number" step="0.5" min="2" max="40"></label>
+          <label>Rand ignorieren (%)<input name="inset_percent" type="number" step="0.5" min="0" max="10"></label>
+          <label class="check"><input type="checkbox" name="letterbox"> Filmbalken erkennen</label>
+        </fieldset>
+        <fieldset><legend>Farben</legend>
+          <label>Helligkeit (0–1)<input name="brightness" type="number" step="0.05" min="0" max="1"></label>
+          <label>Sättigung (1 = unverändert)<input name="saturation" type="number" step="0.05" min="0" max="3"></label>
+          <label>Schwarzschwelle (0–255)<input name="black_threshold" type="number" step="1" min="0" max="128"></label>
+        </fieldset>
+        <fieldset><legend>Glättung</legend>
+          <label>Verfahren<select name="smoothing_mode">
+            <option value="spring">Feder (wie HyperHDR)</option><option value="adaptive">Adaptiv</option>
+            <option value="exponential">Exponentiell</option><option value="off">Aus</option></select></label>
+          <label data-modes="exponential adaptive">Zeitkonstante (ms)<input name="smoothing_time_ms" type="number" step="25" min="25" max="2000"></label>
+          <label data-modes="spring">Federhärte<input name="spring_stiffness" type="number" step="10" min="1" max="1000"></label>
+          <label data-modes="spring">Dämpfung<input name="spring_damping" type="number" step="2" min="1" max="1000"></label>
+          <label data-modes="adaptive">Sofort folgen ab Sprung (0–255)<input name="scene_cut" type="number" step="8" min="8" max="255"></label>
+          <label data-modes="exponential adaptive spring">Vorfilter (0–0,95)<input name="smoothing_prefilter" type="number" step="0.05" min="0" max="0.95"></label>
+          <label>Flackerschutz (Stufen, 0 = aus)<input name="flicker_threshold" type="number" step="1" min="0" max="10"></label>
+          <label>Ausgaberate (Hz)<input name="output_fps" type="number" step="5" min="20" max="120"></label>
+          <label class="check"><input type="checkbox" name="continuous_output"> Immer senden, auch ohne Änderung</label>
+        </fieldset>
+        <fieldset><legend>Ein-Knopf-Einmessen und Überwachung</legend>
+          <label>TV-Adresse für adb<input name="tv_adb_host" placeholder="192.168.1.77"></label>
+          <label>Wartezeit je Testbild (s)<input name="calibration_settle_s" type="number" step="0.5" min="0.5" max="10"></label>
+          <label class="check"><input type="checkbox" name="drift_check"> Warnen, wenn die Kamera verschoben wurde</label>
+          <label>Toleranz (% der TV-Breite)<input name="drift_tolerance_percent" type="number" step="0.5" min="0.5" max="20"></label>
+        </fieldset>
+        <fieldset><legend>Home Assistant (MQTT)</legend>
+          <label class="check"><input type="checkbox" name="mqtt_enabled"> MQTT aktiv</label>
+          <label class="check"><input type="checkbox" name="mqtt_tls"> TLS</label>
+          <label>Broker (IP oder Name)<input name="mqtt_host" placeholder="homeassistant.local"></label>
+          <label>Port<input name="mqtt_port" type="number" min="1" max="65535"></label>
+          <label>Benutzer<input name="mqtt_user" autocomplete="off"></label>
+          <label>Passwort<input name="mqtt_password" type="password" autocomplete="new-password"></label>
+          <label class="check"><input type="checkbox" name="mqtt_password_clear"> Passwort löschen</label>
+          <label>Basis-Topic<input name="mqtt_base_topic"></label>
+          <label>Discovery-Präfix<input name="mqtt_discovery_prefix"></label>
+        </fieldset>
+        <fieldset class="camonly"><legend>Kamera</legend>
+          <label>Belichtung (µs, Vielfaches von 8333)<input name="exposure_us" type="number" step="8333" min="1000"></label>
+          <label>Verstärkung<input name="analogue_gain" type="number" step="0.1" min="1" max="16"></label>
+          <label>Fokus (Dioptrien = 1/Abstand in m)<input name="lens_position" type="number" step="0.01" min="0" max="10"></label>
+        </fieldset>
+      </form>
+      <div class="row"><button class="primary" id="save">Einstellungen speichern</button></div>
+    </section>
+  </div>
+</main>
+<script>
+const token = new URLSearchParams(location.search).get("token");
+const q = (u) => token ? u + (u.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token) : u;
+const $ = (s) => document.querySelector(s);
+let status = null, formLoaded = false;
+
+async function api(path, body) {
+  const r = await fetch(q(path), body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+function say(text, kind = "") { const m = $("#msg"); m.textContent = text; m.className = kind; }
+
+// --- settings form ---------------------------------------------------------------
+function fillForm(cfg) {
+  for (const el of $("#settings").elements) {
+    if (!el.name || !(el.name in cfg)) continue;
+    if (el.type === "checkbox") el.checked = !!cfg[el.name];
+    else el.value = String(cfg[el.name]);
+  }
+  $("#enabled").checked = cfg.enabled;
+  passwordHint(cfg.mqtt_password_set);
+  showModeFields();
+}
+function passwordHint(isSet) {
+  const p = $("#settings").elements.mqtt_password;
+  p.value = ""; p.placeholder = isSet ? "gesetzt – leer lassen = unverändert" : "kein Passwort";
+  $("#settings").elements.mqtt_password_clear.checked = false;
+}
+function showModeFields() {
+  const mode = $("#settings").elements.smoothing_mode.value;
+  document.querySelectorAll("[data-modes]").forEach((el) => el.style.display = el.dataset.modes.split(" ").includes(mode) ? "" : "none");
+}
+$("#settings").elements.smoothing_mode.onchange = showModeFields;
+function readForm() {
+  const out = {};
+  for (const el of $("#settings").elements) if (el.name) out[el.name] = el.type === "checkbox" ? el.checked : el.value;
+  return out;
+}
+$("#save").onclick = async () => {
+  try {
+    const r = await api("/api/config", readForm());
+    say(r.changed.length ? "Gespeichert: " + r.changed.join(", ") : "Keine Änderung", "ok");
+    const s = await api("/api/status"); passwordHint(s.config.mqtt_password_set);
+  } catch (e) { say(e.message, "err"); }
+};
+$("#enabled").onchange = (e) => api("/api/config", {enabled: e.target.checked}).catch((err) => say(err.message, "err"));
+
+// --- corners (kept in camera pixels, so zoom and layout changes do not matter) -----
+const names = ["oben links", "oben rechts", "unten rechts", "unten links"];
+let pts = [], view = null, drag = -1, edited = false;
+
+function frameSize() { return status && status.frame_size ? status.frame_size : null; }
+function viewRect() { const f = frameSize(); return view || (f ? [0, 0, f[0], f[1]] : [0, 0, 1, 1]); }
+function toCamera(ev) {
+  const b = $("#overlay").getBoundingClientRect(), r = viewRect();
+  return [r[0] + (ev.clientX - b.left) / b.width * r[2], r[1] + (ev.clientY - b.top) / b.height * r[3]];
+}
+function toCanvas([x, y]) {
+  const c = $("#overlay"), r = viewRect();
+  return [(x - r[0]) / r[2] * c.width, (y - r[1]) / r[3] * c.height];
+}
+function updateHint() {
+  const h = $("#cornerHint");
+  if (pts.length < 4) h.textContent = `Klicke die Bildschirmecken der Reihe nach. Als Nächstes: ${names[pts.length]}.`;
+  else h.textContent = edited ? "Ecken lassen sich mit der Maus verschieben. Fertig? „Ecken übernehmen“." : "Gespeicherte Ecken. Zum Nachjustieren die Punkte ziehen.";
+  $("#saveCorners").disabled = !(pts.length === 4 && edited);
+}
+function drawOverlay() {
+  const c = $("#overlay");
+  c.width = c.clientWidth * devicePixelRatio; c.height = c.clientHeight * devicePixelRatio;
+  const g = c.getContext("2d"), s = devicePixelRatio;
+  g.clearRect(0, 0, c.width, c.height);
+  if (!pts.length || !frameSize()) return;
+  const p = pts.map(toCanvas);
+  g.strokeStyle = "#ffb547"; g.fillStyle = "#ffb547"; g.lineWidth = 2 * s; g.font = `${12 * s}px system-ui`;
+  g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+  if (p.length === 4) g.closePath();
+  g.stroke();
+  p.forEach(([x, y], i) => { g.beginPath(); g.arc(x, y, 6 * s, 0, 7); g.fill(); g.fillText(String(i + 1), x + 9 * s, y - 9 * s); });
+}
+const overlay = $("#overlay");
+overlay.addEventListener("pointerdown", (e) => {
+  if (!frameSize()) return;
+  const c = overlay.getBoundingClientRect(), r = viewRect();
+  const near = pts.findIndex(([x, y]) => Math.hypot((x - r[0]) / r[2] * c.width - (e.clientX - c.left), (y - r[1]) / r[3] * c.height - (e.clientY - c.top)) < 14);
+  if (near >= 0) drag = near;
+  else if (pts.length < 4) pts.push(toCamera(e));
+  else return;
+  edited = true;
+  overlay.setPointerCapture(e.pointerId);
+  updateHint(); drawOverlay();
+});
+overlay.addEventListener("pointermove", (e) => { if (drag >= 0) { pts[drag] = toCamera(e); drawOverlay(); } });
+overlay.addEventListener("pointerup", () => { drag = -1; });
+
+$("#resetCorners").onclick = () => { pts = []; edited = true; updateHint(); drawOverlay(); };
+$("#saveCorners").onclick = async () => {
+  try { await api("/api/corners", {corners: pts}); edited = false; updateHint(); say("Ecken übernommen", "ok"); }
+  catch (e) { say(e.message, "err"); }
+};
+$("#zoom").onclick = () => {
+  const f = frameSize(); if (!f) return;
+  if (view) { view = null; $("#zoom").textContent = "Zoom auf Bildschirm"; }
+  else {
+    const src = pts.length ? pts : (status.config.corners.length === 4 ? status.config.corners : null);
+    let cx = f[0] / 2, cy = f[1] / 2, w = f[0] / 2;
+    if (src) {
+      const xs = src.map((p) => p[0]), ys = src.map((p) => p[1]);
+      cx = (Math.min(...xs) + Math.max(...xs)) / 2; cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      w = Math.max(Math.max(...xs) - Math.min(...xs), (Math.max(...ys) - Math.min(...ys)) * f[0] / f[1]) * 1.5;
+    }
+    w = Math.min(w, f[0]); const h = w * f[1] / f[0];
+    view = [Math.max(0, Math.min(cx - w / 2, f[0] - w)), Math.max(0, Math.min(cy - h / 2, f[1] - h)), w, h];
+    $("#zoom").textContent = "Ganzes Bild";
+  }
+  refreshSnapshot(); drawOverlay();
+};
+$("#autodetect").onclick = async () => {
+  try { const r = await api("/api/autodetect", {}); pts = r.corners; edited = false; updateHint(); drawOverlay(); say(`Bildschirm erkannt (${r.method})`, "ok"); }
+  catch (e) { say(e.message, "err"); }
+};
+let calibrationWasRunning = false;
+$("#calAuto").onclick = async () => {
+  try { await api("/api/calibrate-auto", {}); calibrationWasRunning = true; say("Einmessen gestartet …"); }
+  catch (e) { say(e.message, "err"); }
+};
+$("#driftCheck").onclick = async () => {
+  try {
+    const r = await api("/api/drift-check", {});
+    say(`Abweichung ${r.deviation_percent} % der TV-Breite` + (r.moved ? " – Kamera verschoben?" : " – passt"), r.moved ? "err" : "ok");
+  } catch (e) { say(e.message, "err"); }
+};
+function showCalibration(c) {
+  if (c.running) { calibrationWasRunning = true; $("#calAuto").disabled = true; say("Einmessen: " + c.step); return; }
+  $("#calAuto").disabled = false;
+  if (!calibrationWasRunning) return;
+  calibrationWasRunning = false;
+  if (c.error) { say("Einmessen fehlgeschlagen: " + c.error, "err"); return; }
+  const r = c.result || {};
+  const extra = [r.note, r.warning].filter(Boolean).join(" · ");
+  say((r.ok ? "Eingemessen: Ecken, Schwarzwert und Weißabgleich übernommen, Selbsttest bestanden." : "Eingemessen, aber Selbsttest auffällig.") + (extra ? " " + extra : ""), r.ok && !r.warning ? "ok" : "err");
+  pts = (status.config.corners || []).map((p) => [...p]); edited = false; updateHint(); drawOverlay();
+}
+
+// --- calibration -----------------------------------------------------------------
+document.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => {
+  try { const r = await api("/api/calibrate", {what: b.dataset.cal}); say("Gemessen: " + JSON.stringify(Object.values(r)[0]), "ok"); }
+  catch (e) { say(e.message, "err"); }
+});
+$("#sides").onclick = async () => {
+  try { await api("/api/test-sides", {seconds: 5}); say("5 s: oben rot, rechts grün, unten blau, links gelb, LED 1–3 weiß", "ok"); }
+  catch (e) { say(e.message, "err"); }
+};
+$("#wledInfo").onclick = async () => {
+  try {
+    const i = await api("/api/wled-info");
+    say(`${i.name} · WLED ${i.version} · ${i.led_count} LEDs` + (i.count_matches ? " (passt)" : ` – eingestellt sind ${i.layout_count}!`), i.count_matches ? "ok" : "err");
+  } catch (e) { say(e.message, "err"); }
+};
+
+// --- live views ------------------------------------------------------------------
+function drawLeds() {
+  const c = $("#ledview"), s = devicePixelRatio;
+  c.width = c.clientWidth * s; c.height = c.clientHeight * s;
+  const g = c.getContext("2d"), W = c.width, H = c.height;
+  g.fillStyle = "#0b0d10"; g.fillRect(0, 0, W, H);
+  const L = status.layout, m = 26 * s, tv = {x: m, y: m, w: W - 2 * m, h: H - 2 * m};
+  g.fillStyle = "#1b2027"; g.fillRect(tv.x, tv.y, tv.w, tv.h);
+  const a = status.active, [rw, rh] = status.rect_size;
+  g.strokeStyle = "#3a4250"; g.lineWidth = s;
+  g.strokeRect(tv.x + a[0] / rw * tv.w, tv.y + a[1] / rh * tv.h, (a[2] - a[0]) / rw * tv.w, (a[3] - a[1]) / rh * tv.h);
+  const pos = (p) => {
+    if (p < L.top) return [tv.x + (p + .5) / L.top * tv.w, m / 2];
+    p -= L.top; if (p < L.right) return [W - m / 2, tv.y + (p + .5) / L.right * tv.h];
+    p -= L.right; if (p < L.bottom) return [tv.x + tv.w - (p + .5) / L.bottom * tv.w, H - m / 2];
+    p -= L.bottom; return [m / 2, tv.y + tv.h - (p + .5) / L.left * tv.h];
+  };
+  const n = Math.max(L.top, L.bottom, 1), size = Math.max(3 * s, Math.min(12 * s, tv.w / n * 0.8));
+  status.leds.forEach((rgb, i) => {
+    const [x, y] = pos(status.layout.zone_of_led[i]);
+    g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+    g.fillRect(x - size / 2, y - size / 2, size, size);
+  });
+  if (!status.leds.length) {
+    g.fillStyle = "#9aa3af"; g.font = `${13 * s}px system-ui`;
+    g.fillText(status.layout.top + status.layout.right + status.layout.bottom + status.layout.left ? "Erst die Bildschirmecken festlegen" : "LED-Anzahl eintragen", tv.x + 14 * s, tv.y + 26 * s);
+  }
+}
+async function poll() {
+  try {
+    status = await api("/api/status");
+    $("#fps").textContent = `${status.stats.fps.toFixed(0)} B/s · ${status.stats.process_ms.toFixed(1)} ms`;
+    const w = $("#wled");
+    if (!status.config.wled_host) { w.textContent = "WLED: keine Adresse"; w.className = "chip"; }
+    else if (status.wled_error) { w.textContent = "WLED: " + status.wled_error; w.className = "chip bad"; }
+    else { w.textContent = "WLED: " + status.config.wled_host; w.className = "chip ok"; }
+    const mq = $("#mqtt"), ms = status.mqtt;
+    mq.hidden = !ms.enabled;
+    if (ms.enabled) {
+      if (ms.connected) { mq.textContent = "Home Assistant verbunden"; mq.className = "chip ok"; }
+      else if (ms.error) { mq.textContent = "MQTT: " + ms.error; mq.className = "chip bad"; }
+      else { mq.textContent = "MQTT: verbinde …"; mq.className = "chip"; }
+    }
+    $("#drift").hidden = !(status.drift && status.drift.moved);
+    showCalibration(status.calibration || {});
+    const e = $("#err"); e.hidden = !status.stats.error; e.textContent = status.stats.error || "";
+    document.querySelectorAll(".camonly").forEach((el) => el.style.display = status.camera_controls ? "" : "none");
+    if (!formLoaded) {
+      fillForm(status.config); formLoaded = true;
+      if (status.config.corners.length === 4) pts = status.config.corners.map((p) => [...p]);
+      updateHint(); drawOverlay();
+    }
+    drawLeds();
+  } catch (err) { $("#fps").textContent = "keine Verbindung"; }
+  setTimeout(poll, 250);
+}
+function refreshSnapshot() {
+  const v = view ? `&x=${view[0] | 0}&y=${view[1] | 0}&w=${view[2] | 0}&h=${view[3] | 0}` : "";
+  $("#snap").src = q(`/snapshot.jpg?t=${Date.now()}${v}`);
+}
+function refreshImages() {
+  refreshSnapshot();
+  if (status && status.config.corners.length === 4) $("#rect").src = q("/rectified.jpg?t=" + Date.now());
+  setTimeout(refreshImages, 700);
+}
+$("#rect").onload = (e) => { e.target.style.display = "block"; };
+$("#rect").onerror = (e) => { e.target.style.display = "none"; };
+window.onresize = () => { drawOverlay(); if (status) drawLeds(); };
+updateHint(); poll(); refreshImages();
+</script>
+</body>
+</html>

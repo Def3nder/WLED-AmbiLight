@@ -1,0 +1,288 @@
+"""Home Assistant via MQTT Discovery (entity set modelled on quiet-ambilight).
+
+All entities appear under one device "AmbiCam": an on/off switch, brightness, smoothing mode
+and time, saturation, film-bar detection, a side-test button and diagnostic sensors.
+Availability is published retained, with "offline" as last will.
+
+Needs paho-mqtt: on Raspberry Pi OS `sudo apt install python3-paho-mqtt` (works with 1.6 and 2.x).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+
+from . import __version__
+from .config import MQTT_KEYS
+
+log = logging.getLogger("ambicam.mqtt")
+
+MODE_LABELS = {"off": "Aus", "exponential": "Exponentiell", "spring": "Feder (wie HyperHDR)", "adaptive": "Adaptiv"}
+LABEL_MODES = {v: k for k, v in MODE_LABELS.items()}
+SENSOR_INTERVAL = 10.0
+WLED_CHECK_EVERY = 3  # sensor rounds between WLED reachability checks
+
+
+class HomeAssistantBridge:
+    def __init__(self, app) -> None:
+        self.app = app
+        self.connected = False
+        self.error: str | None = None
+        self.wled_ok: bool | None = None
+        self._client = None
+        self._lifecycle = threading.Lock()
+        self._halt = threading.Event()
+        self._sensor_thread: threading.Thread | None = None
+        app.mqtt = self
+        app.listeners.append(self._on_config_changed)
+
+    # --- topics ---------------------------------------------------------------------------
+
+    @property
+    def base(self) -> str:
+        return self.app.cfg.mqtt_base_topic.strip().strip("/") or "ambicam"
+
+    def topic(self, *parts: str) -> str:
+        return "/".join((self.base, *parts))
+
+    def status(self) -> dict:
+        cfg = self.app.cfg
+        return {"enabled": cfg.mqtt_enabled, "connected": self.connected, "error": self.error,
+                "broker": f"{cfg.mqtt_host}:{cfg.mqtt_port}" if cfg.mqtt_host else ""}
+
+    # --- lifecycle --------------------------------------------------------------------------
+
+    def start(self) -> None:
+        with self._lifecycle:
+            self._start()
+
+    def stop(self) -> None:
+        with self._lifecycle:
+            self._stop()
+
+    def restart(self) -> None:
+        with self._lifecycle:
+            self._stop()
+            self._start()
+
+    def _start(self) -> None:
+        cfg = self.app.cfg
+        self.error = None
+        if not cfg.mqtt_enabled:
+            return
+        if not cfg.mqtt_host.strip():
+            self.error = "Kein MQTT-Broker eingetragen"
+            return
+        try:
+            import paho.mqtt.client as mqtt
+        except ImportError:
+            self.error = "paho-mqtt fehlt – auf dem Pi: sudo apt install python3-paho-mqtt"
+            log.error(self.error)
+            return
+        client_id = f"ambicam-{cfg.mqtt_node_id}"
+        if hasattr(mqtt, "CallbackAPIVersion"):  # paho-mqtt 2.x
+            client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id)
+        else:  # paho-mqtt 1.x
+            client = mqtt.Client(client_id=client_id)
+        if cfg.mqtt_user:
+            client.username_pw_set(cfg.mqtt_user, cfg.mqtt_password or None)
+        if cfg.mqtt_tls:
+            client.tls_set()
+        client.will_set(self.topic("availability"), "offline", qos=1, retain=True)
+        client.on_connect = self._on_connect
+        client.on_disconnect = self._on_disconnect
+        client.on_message = self._on_message
+        client.reconnect_delay_set(min_delay=1, max_delay=30)
+        try:
+            client.connect_async(cfg.mqtt_host.strip(), int(cfg.mqtt_port), keepalive=30)
+            client.loop_start()
+        except Exception as e:
+            self.error = f"MQTT: {e}"
+            log.warning("mqtt start failed: %s", e)
+            return
+        self._client = client
+        self._halt.clear()
+        self._sensor_thread = threading.Thread(target=self._sensor_loop, name="mqtt-sensors", daemon=True)
+        self._sensor_thread.start()
+        log.info("MQTT: verbinde mit %s:%s", cfg.mqtt_host, cfg.mqtt_port)
+
+    def _stop(self) -> None:
+        self._halt.set()
+        client, self._client = self._client, None
+        if client is None:
+            return
+        try:
+            if self.connected:
+                info = client.publish(self.topic("availability"), "offline", qos=1, retain=True)
+                info.wait_for_publish(timeout=2)
+            client.disconnect()
+        except Exception as e:
+            log.debug("mqtt stop: %s", e)
+        finally:
+            client.loop_stop()
+            self.connected = False
+
+    def _on_config_changed(self, changed: set[str]) -> None:
+        if changed & MQTT_KEYS:
+            # reconnect in the background so the web request is not blocked
+            threading.Thread(target=self.restart, name="mqtt-restart", daemon=True).start()
+        else:
+            self.publish_state()
+
+    # --- paho callbacks (signatures differ between paho 1.x and 2.x) -------------------
+
+    def _on_connect(self, client, userdata, flags, rc, properties=None) -> None:
+        code = getattr(rc, "value", rc)
+        if code != 0:
+            self.connected = False
+            self.error = f"Broker lehnt ab: {rc}"
+            return
+        self.connected = True
+        self.error = None
+        self.publish_discovery()
+        client.publish(self.topic("availability"), "online", qos=1, retain=True)
+        client.subscribe(self.topic("set", "#"), qos=1)
+        self.publish_state()
+
+    def _on_disconnect(self, client, userdata, *args) -> None:
+        self.connected = False
+
+    def _on_message(self, client, userdata, msg) -> None:
+        prefix = self.topic("set") + "/"
+        if not msg.topic.startswith(prefix):
+            return
+        key = msg.topic[len(prefix):]
+        value = msg.payload.decode("utf-8", "replace").strip()
+        try:
+            self.handle_command(key, value)
+        except Exception as e:
+            self.error = f"Befehl {key}={value!r}: {e}"
+            log.warning(self.error)
+
+    # --- commands and states -----------------------------------------------------------------
+
+    def handle_command(self, key: str, value: str) -> None:
+        app = self.app
+        if key == "enabled":
+            app.update_config({"enabled": value.upper() == "ON"})
+        elif key == "brightness":
+            app.update_config({"brightness": max(0.0, min(float(value), 100.0)) / 100.0})
+        elif key == "saturation":
+            app.update_config({"saturation": float(value)})
+        elif key == "smoothing_mode":
+            app.update_config({"smoothing_mode": LABEL_MODES.get(value, value)})
+        elif key == "smoothing_time":
+            app.update_config({"smoothing_time_ms": float(value)})
+        elif key == "letterbox":
+            app.update_config({"letterbox": value.upper() == "ON"})
+        elif key == "test_sides":
+            app.test_sides()
+        elif key == "calibrate":
+            from . import calibration
+
+            calibration.start(app)
+        else:
+            raise ValueError("unbekannter Befehl")
+        self.publish_state()  # echo, so Home Assistant shows the real value even if nothing changed
+
+    def publish_discovery(self) -> None:
+        cfg = self.app.cfg
+        node, prefix = cfg.mqtt_node_id, cfg.mqtt_discovery_prefix.strip("/")
+        device = {"identifiers": [node], "name": "AmbiCam", "manufacturer": "TCL-WLED-AmbiLight",
+                  "model": "Kamera-Ambilight", "sw_version": __version__}
+        avail = self.topic("availability")
+
+        def entity(component: str, object_id: str, name: str, **extra) -> None:
+            # no "object_id": deprecated in newer Home Assistant; entity ids come from device + name
+            payload = {"name": name, "unique_id": f"{node}_{object_id}",
+                       "availability_topic": avail, "device": device, **extra}
+            self._publish(f"{prefix}/{component}/{node}/{object_id}/config", json.dumps(payload), retain=True, qos=1)
+
+        def st(k: str) -> str:
+            return self.topic("state", k)
+
+        def cmd(k: str) -> str:
+            return self.topic("set", k)
+
+        entity("switch", "enabled", "Ambilight", command_topic=cmd("enabled"), state_topic=st("enabled"),
+               icon="mdi:television-ambient-light")
+        entity("number", "brightness", "Helligkeit", command_topic=cmd("brightness"), state_topic=st("brightness"),
+               min=0, max=100, step=1, mode="slider", unit_of_measurement="%", icon="mdi:brightness-6")
+        entity("select", "smoothing_mode", "Glättung", command_topic=cmd("smoothing_mode"),
+               state_topic=st("smoothing_mode"), options=list(MODE_LABELS.values()), icon="mdi:sine-wave")
+        entity("number", "smoothing_time", "Glättungszeit", command_topic=cmd("smoothing_time"),
+               state_topic=st("smoothing_time"), min=25, max=2000, step=25, mode="box",
+               unit_of_measurement="ms", entity_category="config")
+        entity("number", "saturation", "Sättigung", command_topic=cmd("saturation"), state_topic=st("saturation"),
+               min=0.5, max=2.0, step=0.05, mode="box", entity_category="config")
+        entity("switch", "letterbox", "Filmbalken erkennen", command_topic=cmd("letterbox"),
+               state_topic=st("letterbox"), entity_category="config")
+        entity("button", "test_sides", "LED-Seiten prüfen", command_topic=cmd("test_sides"),
+               payload_press="PRESS", entity_category="diagnostic")
+        entity("button", "calibrate", "Automatisch einmessen", command_topic=cmd("calibrate"),
+               payload_press="PRESS", entity_category="config", icon="mdi:target")
+        entity("binary_sensor", "camera_moved", "Kamera verschoben", state_topic=st("camera_moved"),
+               payload_on="ON", payload_off="OFF", device_class="problem", entity_category="diagnostic")
+        entity("sensor", "fps", "Kamera-Bildrate", state_topic=st("fps"), unit_of_measurement="fps",
+               state_class="measurement", entity_category="diagnostic")
+        entity("sensor", "output_fps", "Ausgaberate", state_topic=st("output_fps"), unit_of_measurement="fps",
+               state_class="measurement", entity_category="diagnostic")
+        entity("sensor", "process_ms", "Verarbeitungszeit", state_topic=st("process_ms"), unit_of_measurement="ms",
+               state_class="measurement", entity_category="diagnostic")
+        entity("binary_sensor", "wled", "WLED erreichbar", state_topic=st("wled"), payload_on="ON",
+               payload_off="OFF", device_class="connectivity", entity_category="diagnostic")
+        entity("sensor", "error", "Letzter Fehler", state_topic=st("error"), entity_category="diagnostic",
+               icon="mdi:alert-circle-outline")
+
+    def publish_state(self) -> None:
+        if not self.connected:
+            return
+        cfg = self.app.cfg
+        states = {
+            "enabled": "ON" if cfg.enabled else "OFF",
+            "brightness": str(round(cfg.brightness * 100)),
+            "smoothing_mode": MODE_LABELS.get(cfg.smoothing_mode, cfg.smoothing_mode),
+            "smoothing_time": str(round(cfg.smoothing_time_ms)),
+            "saturation": f"{cfg.saturation:.2f}",
+            "letterbox": "ON" if cfg.letterbox else "OFF",
+        }
+        for key, value in states.items():
+            self._publish(self.topic("state", key), value, retain=True)
+        self.publish_sensors()
+
+    def publish_sensors(self) -> None:
+        if not self.connected:
+            return
+        s = self.app.stats
+        wled = self.wled_ok
+        if wled is None:
+            wled = bool(self.app.cfg.wled_host) and self.app.sender.last_error is None
+        values = {
+            "fps": f"{s.get('fps', 0.0):.1f}",
+            "output_fps": f"{s.get('output_fps', 0.0):.1f}",
+            "process_ms": f"{s.get('process_ms', 0.0):.1f}",
+            "wled": "ON" if wled else "OFF",
+            "camera_moved": "ON" if self.app.drift.get("moved") else "OFF",
+            "error": s.get("error") or self.app.sender.last_error or self.app.calibration.get("error") or "keiner",
+        }
+        for key, value in values.items():
+            self._publish(self.topic("state", key), value)
+
+    def _sensor_loop(self) -> None:
+        rounds = 0
+        while not self._halt.wait(SENSOR_INTERVAL):
+            if rounds % WLED_CHECK_EVERY == 0 and self.app.cfg.wled_host:
+                try:
+                    self.app.wled_info()
+                    self.wled_ok = True
+                except Exception:
+                    self.wled_ok = False
+            rounds += 1
+            self.publish_sensors()
+
+    def _publish(self, topic: str, payload: str, retain: bool = False, qos: int = 0) -> None:
+        client = self._client
+        if client is not None:
+            client.publish(topic, payload, qos=qos, retain=retain)

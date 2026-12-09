@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android-TV-Banner 320x180: Bildschirm mit farbigem Leuchtrand -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#0E1116" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FF7A1A" android:pathData="M66,24h188v10h-188z" />
+    <path android:fillColor="#2E8BFF" android:pathData="M262,42h10v96h-10z" />
+    <path android:fillColor="#B04BFF" android:pathData="M66,146h188v10h-188z" />
+    <path android:fillColor="#22C55E" android:pathData="M48,42h10v96h-10z" />
+    <path android:fillColor="#20262F" android:pathData="M66,42h188v96h-188z" />
+    <path android:fillColor="#3A4250" android:pathData="M78,54h164v72h-164z" />
+</vector>
