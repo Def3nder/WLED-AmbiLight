@@ -12,6 +12,7 @@ the pictures (PatternActivity). The first connection must be confirmed once on t
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import subprocess
 import threading
@@ -20,6 +21,7 @@ import time
 import numpy as np
 
 from . import geometry
+from .colorprofile import GRAY, PATCHES, WHITE_INDEX, build_profile, make_stored
 from .colors import ColorPipeline, white_gains
 
 log = logging.getLogger("ambicam.calibration")
@@ -83,6 +85,10 @@ class AdbTv:
     def show(self, pattern: int) -> None:
         self.shell(f"am start -n {PACKAGE}/.PatternActivity --ei pattern {pattern} --ez caption false")
 
+    def show_color(self, rgb: tuple[int, int, int]) -> None:
+        r, g, b = (int(v) for v in rgb)
+        self.shell(f"am start -n {PACKAGE}/.PatternActivity --ei color {(r << 16) | (g << 8) | b}")
+
 
 def _inner_mean(rect: np.ndarray) -> np.ndarray:
     h, w = rect.shape[:2]
@@ -116,8 +122,9 @@ def edge_colors(rect: np.ndarray, pipeline: ColorPipeline) -> dict[str, str]:
             for side, region in regions.items()}
 
 
-def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, progress=lambda step: None) -> dict:
-    """Runs synchronously; `app` is the running Ambilight, `tv` an AdbTv (or a stand-in)."""
+@contextlib.contextmanager
+def tv_session(tv, wake_wait_s: float, progress):
+    """Connect, wake the TV if needed, and afterwards go back to the home screen (and to standby)."""
     progress("Verbinde mit dem TV …")
     tv.connect()
     was_awake = tv.is_awake()
@@ -125,8 +132,21 @@ def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, pr
         progress("Schalte den TV ein …")
         tv.wake()
         time.sleep(wake_wait_s)
-    result: dict = {}
     try:
+        yield
+    finally:
+        try:
+            tv.home()
+            if not was_awake:
+                tv.sleep()
+        except CalibrationError as e:
+            log.warning("TV zurücksetzen: %s", e)
+
+
+def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, progress=lambda step: None) -> dict:
+    """Runs synchronously; `app` is the running Ambilight, `tv` an AdbTv (or a stand-in)."""
+    result: dict = {}
+    with tv_session(tv, wake_wait_s, progress):
         progress("Weißes Testbild …")
         tv.show(PATTERN_WHITE)
         time.sleep(settle_s)
@@ -181,21 +201,80 @@ def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, pr
             result["warning"] = "Selbsttest: Randfarben stimmen nicht – Kamerabild und Ecken prüfen"
         app.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
         return result
-    finally:
+
+
+def measure_screen(app, frames: int = 5) -> np.ndarray:
+    """Raw camera RGB of the middle of the screen (average of a few fresh frames)."""
+    frame = app.capture_average(frames)
+    return _inner_mean(geometry.rectify(frame, geometry.homography(app.cfg.corners)))
+
+
+def run_color_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0,
+                          progress=lambda step: None) -> dict:
+    """Show reference colors (gray ramp, primaries, pastels, skin tones …), measure them, build the profile."""
+    with tv_session(tv, wake_wait_s, progress):
+        progress("Suche den Bildschirm …")
+        tv.show(PATTERN_WHITE)
+        time.sleep(settle_s)
+        white = app.capture_average(5)
+        tv.show(PATTERN_BLACK)
+        time.sleep(settle_s)
+        corners = geometry.detect_screen_from_difference(white, app.capture_average(5))
+        if corners is not None:
+            app.set_corners(corners)
+        elif len(app.cfg.corners) != 4:
+            raise CalibrationError("Bildschirm nicht gefunden – sieht die Kamera den TV?")
+
+        settle = max(min(0.6, settle_s), settle_s * 0.7)  # a solid color settles faster than a pattern change
+        measured = []
+        for n, patch in enumerate(PATCHES, 1):
+            progress(f"Farbe {n} von {len(PATCHES)}: {patch.name}")
+            tv.show_color(patch.rgb)
+            time.sleep(settle)
+            measured.append(measure_screen(app))
+
+        progress("Kontrolle: Weiß noch einmal …")
+        tv.show_color((255, 255, 255))
+        time.sleep(settle)
+        white_again = measure_screen(app)
+
         try:
-            tv.home()
-            if not was_awake:
-                tv.sleep()
-        except CalibrationError as e:
-            log.warning("TV zurücksetzen: %s", e)
+            profile, report = build_profile(np.array(measured))
+        except ValueError as e:
+            raise CalibrationError(str(e)) from None
+        span = float((measured[WHITE_INDEX] - measured[GRAY[0]]).max())
+        if float(np.abs(white_again - measured[WHITE_INDEX]).max()) > 0.05 * span:
+            report["warnings"].append("Die Helligkeit hat sich während der Messung geändert (Raumlicht, "
+                                      "Helligkeitssensor oder dynamischer Kontrast des TV?) – Messung wiederholen")
+        saturation_before = app.cfg.saturation
+        if profile is not None:
+            # The default saturation boost (1.25) makes up for a washed-out camera; the profile already
+            # corrects that, so keep the boost off unless the user raises it again.
+            app.update_config({"color_profile": make_stored(profile, report), "color_profile_enabled": True,
+                               "saturation": 1.0})
+        app.letterbox.reset()
+        mean = report["mean"]
+        result = {"applied": profile is not None, "mean": mean, "max": report["max"], "groups": report["groups"],
+                  "worst": report["worst"], "warnings": report["warnings"]}
+        if profile is not None and abs(saturation_before - 1.0) > 1e-9:
+            result["saturation_reset"] = saturation_before
+        if profile is None and not report["warnings"]:
+            result["note"] = (f"Kein Gewinn: Fehler vorher {mean['before']}, nachher {mean['after']}. "
+                              "Das Profil wurde nicht übernommen – die Kamera ist schon farbrichtig genug.")
+        return result
 
 
-def start(app, tv=None) -> None:
-    """Start the calibration in the background; progress and result appear in app.calibration."""
+def start(app, tv=None, kind: str = "basic") -> None:
+    """Start a calibration in the background; progress and result appear in app.calibration.
+
+    kind: "basic" (corners, black level, white balance) or "colors" (reference colors → color profile).
+    """
+    if kind not in ("basic", "colors"):
+        raise ValueError(f"unbekannte Art des Einmessens: {kind!r}")
     if app.calibration.get("running"):
         raise CalibrationError("Einmessen läuft bereits")
     tv = tv or AdbTv(app.cfg.tv_adb_host, app.cfg.adb_path)
-    app.calibration = {"running": True, "step": "Starte …", "started": time.time()}
+    app.calibration = {"running": True, "kind": kind, "step": "Starte …", "started": time.time()}
 
     def progress(step: str) -> None:
         app.calibration["step"] = step
@@ -203,10 +282,11 @@ def start(app, tv=None) -> None:
 
     def work() -> None:
         try:
-            result = run_calibration(app, tv, app.cfg.calibration_settle_s, progress=progress)
-            app.calibration = {"running": False, "finished": time.time(), "result": result}
+            run = run_color_calibration if kind == "colors" else run_calibration
+            result = run(app, tv, app.cfg.calibration_settle_s, progress=progress)
+            app.calibration = {"running": False, "kind": kind, "finished": time.time(), "result": result}
         except Exception as e:  # report every failure in the UI
             log.warning("Einmessen fehlgeschlagen: %s", e)
-            app.calibration = {"running": False, "finished": time.time(), "error": str(e)}
+            app.calibration = {"running": False, "kind": kind, "finished": time.time(), "error": str(e)}
 
     threading.Thread(target=work, name="calibration", daemon=True).start()

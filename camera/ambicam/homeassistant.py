@@ -179,10 +179,10 @@ class HomeAssistantBridge:
             app.update_config({"letterbox": value.upper() == "ON"})
         elif key == "test_sides":
             app.test_sides()
-        elif key == "calibrate":
+        elif key in ("calibrate", "calibrate_colors"):
             from . import calibration
 
-            calibration.start(app)
+            calibration.start(app, kind="colors" if key == "calibrate_colors" else "basic")
         else:
             raise ValueError("unbekannter Befehl")
         self.publish_state()  # echo, so Home Assistant shows the real value even if nothing changed
@@ -223,6 +223,8 @@ class HomeAssistantBridge:
                payload_press="PRESS", entity_category="diagnostic")
         entity("button", "calibrate", "Automatisch einmessen", command_topic=cmd("calibrate"),
                payload_press="PRESS", entity_category="config", icon="mdi:target")
+        entity("button", "calibrate_colors", "Farben automatisch kalibrieren", command_topic=cmd("calibrate_colors"),
+               payload_press="PRESS", entity_category="config", icon="mdi:palette")
         entity("binary_sensor", "camera_moved", "Kamera verschoben", state_topic=st("camera_moved"),
                payload_on="ON", payload_off="OFF", device_class="problem", entity_category="diagnostic")
         entity("sensor", "fps", "Kamera-Bildrate", state_topic=st("fps"), unit_of_measurement="fps",

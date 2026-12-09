@@ -66,6 +66,11 @@ class FakeTv:
         img = PATTERNS[pattern]
         self.room.set_content(img[::-1, ::-1].copy() if self.upside_down else img, True)
 
+    def show_color(self, rgb):
+        self.calls.append(f"color{tuple(rgb)}")
+        r, g, b = rgb
+        self.room.set_content(np.full((540, 960, 3), (b, g, r), np.uint8), True)
+
 
 def err(a, b):
     return float(np.abs(np.asarray(a, dtype=float) - np.asarray(b, dtype=float)).max())

@@ -216,6 +216,18 @@ class SimulatedRoom(FrameSource):
         self._noise = np.random.default_rng(8).normal(0, 4, (h + 2, w + 2, 3)).astype(np.float32)
         self._m = None
         self.screen_on = True
+        self.response: tuple[np.ndarray, float] | None = None
+
+    def set_response(self, matrix_rgb, gamma: float = 1.0) -> None:
+        """Make the simulated camera see colors wrongly: out = (in/255)^gamma mixed by a 3×3 matrix (RGB)."""
+        self.response = (np.asarray(matrix_rgb, dtype=np.float64), float(gamma))
+
+    def _see(self, content: np.ndarray) -> np.ndarray:
+        if self.response is None:
+            return content
+        matrix, gamma = self.response
+        rgb = (content[..., ::-1].astype(np.float64) / 255.0) ** gamma
+        return np.clip(rgb @ matrix.T * 255.0 + 0.5, 0, 255).astype(np.uint8)[..., ::-1].copy()
 
     def set_content(self, image: np.ndarray | None, screen_on: bool = True) -> None:
         """What the simulated TV shows (None = demo colors); screen_on=False shows the black glass."""
@@ -233,6 +245,7 @@ class SimulatedRoom(FrameSource):
         _, m, mask = self._m
         if not self.screen_on:
             content = np.zeros_like(content)  # switched off: black glass, no backlight offset
+        content = self._see(content)
         screen = cv2.warpPerspective(content, m, (w, h)).astype(np.float32) * 0.92 + (6 if self.screen_on else 2)
         screen += np.roll(self._noise, int(time.monotonic() * 97) % h, axis=0)
         frame = self.background.copy()

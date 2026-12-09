@@ -75,6 +75,13 @@ def make_handler(app: Ambilight):
             if path == "/rectified.jpg":
                 img = app.rectified_jpeg()
                 return self._send(200, img, "image/jpeg") if img else self._json(503, {"error": "Noch keine Ecken festgelegt"})
+            if path == "/api/color-profile":
+                profile = app.cfg.color_profile
+                if not profile:
+                    return self._json(404, {"error": "Noch kein Farbprofil"})
+                return self._json(200, {"created": profile.get("created"), "summary": profile.get("summary"),
+                                        "patches": profile.get("patches"),
+                                        "enabled": app.cfg.color_profile_enabled})
             if path == "/api/wled-info":
                 try:
                     return self._json(200, app.wled_info())
@@ -103,6 +110,9 @@ def make_handler(app: Ambilight):
                     return self._json(200, {"corners": app.cfg.corners, "method": how})
                 if path == "/api/calibrate-auto":
                     calibration.start(app)
+                    return self._json(202, {"started": True})
+                if path == "/api/calibrate-colors":
+                    calibration.start(app, kind="colors")
                     return self._json(202, {"started": True})
                 if path == "/api/drift-check":
                     result = app.check_drift()

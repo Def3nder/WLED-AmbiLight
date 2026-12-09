@@ -128,6 +128,57 @@ Den Knopf gibt es auch in Home Assistant („Automatisch einmessen“).
 Der Schlüssel dafür liegt auf dem Pi unter `~/.android/`. Wer das nicht möchte, misst
 von Hand ein (siehe unten) und lässt die TV-Adresse leer.
 
+### Farben automatisch kalibrieren
+
+Der einfache Weiß-/Schwarzabgleich stellt nur zwei Punkte ein. Bei Pastelltönen und
+Hauttönen, auf die das Auge besonders achtet, liegt eine Kamera damit oft daneben:
+Sie mischt Farben (ein Rot enthält etwas Grün), staucht die Mitteltöne und hat andere
+Farbprimärwerte als der TV. **„Farben automatisch kalibrieren (per adb)“** misst das aus:
+
+1. Der Pi zeigt per adb nacheinander **36 einfarbige Referenzfarben** auf dem TV:
+   - 11 Graustufen von Schwarz bis Weiß
+   - die 6 Grund- und Mischfarben (Rot, Grün, Blau, Cyan, Magenta, Gelb)
+   - 4 dunkle bzw. kräftige Farben (Dunkelrot, Dunkelgrün, Dunkelblau, Orange)
+   - 2 Naturfarben (Himmelblau, Blattgrün)
+   - **6 Pastelltöne** (Rosa, Hellblau, Mint, Flieder, Pfirsich, Gelb)
+   - **7 Hauttöne** von sehr hell bis sehr dunkel
+2. Die Kamera misst jede Farbe (Mittelwert aus mehreren Bildern). Das dauert etwa 1 Minute.
+3. Aus den Paaren „gesendet / gemessen“ entsteht eine **Umrechnung**: eine Kennlinie je
+   Farbkanal (aus den Graustufen) und eine 3×3-Farbmatrix (aus allen Farben, Haut- und
+   Pastelltöne stärker gewichtet). Sie rechnet „was die Kamera sieht“ in „was der TV
+   gesendet hat“ um. Zum Schluss wird noch einmal Weiß gemessen, um zu prüfen, dass
+   sich währenddessen die Helligkeit nicht verändert hat.
+
+**Wie gut es ist, steht in der Weboberfläche:** Dort erscheint die Tabelle aller
+Farben mit Farbfeldern (gesendet / Kamera roh / korrigiert) und dem Farbabstand **ΔE**
+vorher und nachher (unter 3 ist kaum sichtbar, unter 6 gut). „Nachher“ ist ein ehrlicher
+Wert: Jede Farbe wird einmal weggelassen, das Profil wird aus den übrigen berechnet und
+muss die weggelassene vorhersagen. So fällt ein Profil auf, das nur die Messfarben
+auswendig gelernt hat. Bringt das Profil keinen spürbaren Gewinn (weniger als 10 % weniger
+Fehler), wird es nicht übernommen.
+
+Nach der Kalibrierung setzt AmbiCam die **Sättigung auf 1,0** (vorher 1,25). Die
+Anhebung gleicht eine verwaschene Kamera aus, das erledigt das Profil jetzt genauer.
+Wer die Farben kräftiger möchte, kann sie wieder erhöhen. Mit **„Farbprofil verwenden“**
+lässt sich das Profil ausschalten, **„Farbprofil löschen“** entfernt es. Dann gilt
+wieder der einfache Weiß-/Schwarzabgleich.
+
+Voraussetzungen und Hinweise:
+- **Ecken zuerst:** Die Ecken werden dabei gleich mit eingemessen (Weiß/Schwarz-Bild).
+- **TV-Bildmodus festlegen:** Am TV einen festen Bildmodus wählen und den
+  **Helligkeitssensor** sowie den **dynamischen Kontrast** ausschalten. Sonst ändert der
+  TV die Helligkeit während der Messung. Das Profil gilt für den eingestellten Modus.
+- **Kamera nicht mehr verstellen:** Belichtung, Verstärkung, Weißabgleich und Fokus
+  müssen so bleiben wie bei der Kalibrierung. Danach neu kalibrieren, wenn sich daran
+  etwas ändert.
+- **Dunkler Raum:** Möglichst bei Dämmerlicht kalibrieren, wie später beim Fernsehen. Licht im
+  Raum spiegelt sich im Bildschirm und fließt in die Messung ein.
+- **Grenzen:** Gemessen werden einfarbige Vollbilder. Ein Fernseher kann bei kleinen hellen
+  Flächen (z. B. Sterne am Nachthimmel) anders aussehen als bei einem komplett weißen
+  Bild. Und das Profil bezieht sich auf die Farben, die der TV *sendet*, nicht darauf,
+  wie die LED-Streifen sie wiedergeben.
+- Der Knopf hängt auch in Home Assistant („Farben automatisch kalibrieren“).
+
 ### Ecken automatisch erkennen (ohne adb)
 
 **„Ecken automatisch erkennen“** findet den Bildschirm auf zwei Wegen:
@@ -149,7 +200,8 @@ Abschalten lässt sich die Prüfung unter **Ein-Knopf-Einmessen und Überwachung
 Die Testbilder zeigt die Test-App auf dem TV: **AmbiLight-Test → „Testbilder für die
 Kamera“**, mit ◀ ▶ blättern. Per adb geht es auch:
 `adb shell am start -n dev.ambilight.probe/.PatternActivity --ei pattern 0`
-(0 = Weiß, 1 = Schwarz, 2 = farbige Ränder).
+(0 = Weiß, 1 = Schwarz, 2 = farbige Ränder). Eine einzelne Farbe zeigt
+`--ei color 16744448` (die Zahl ist `R·65536 + G·256 + B`, hier Orange 255/128/0).
 
 1. **LEDs:** wie oben.
 2. **Bildschirmecken:** **„Ecken automatisch erkennen“**, oder die vier Ecken anklicken,
@@ -270,7 +322,8 @@ python -m unittest discover -s tests
 |---|---|
 | `ambicam/layout.py` | LED-Kette um den TV, Zuordnung LED → Randzone |
 | `ambicam/geometry.py` | Entzerrung über die vier Ecken; Erkennung des Bildschirms (TV aus, weiß, Differenzbild) |
-| `ambicam/calibration.py` | Ein-Knopf-Einmessen: TV-Steuerung per adb, Messung, Selbsttest |
+| `ambicam/calibration.py` | Ein-Knopf-Einmessen und Farbkalibrierung: TV-Steuerung per adb, Messung, Selbsttest |
+| `ambicam/colorprofile.py` | Referenzfarben, Anpassung (Kennlinien + Farbmatrix), Fehlermessung mit Auslassen je einer Farbe |
 | `ambicam/colors.py` | Zonenmittel, Schwarzwert, Weißabgleich, Sättigung |
 | `ambicam/smoothing.py` | Glättung (Feder, adaptiv, exponentiell) und Flackerschutz |
 | `ambicam/homeassistant.py` | Home Assistant per MQTT Discovery |
@@ -283,8 +336,13 @@ python -m unittest discover -s tests
 ## Stand
 
 - **Am PC getestet:**
-  - 60 automatische Tests, darunter ein Durchlauf von der simulierten Kamera bis zum
+  - 78 automatische Tests, darunter ein Durchlauf von der simulierten Kamera bis zum
     UDP-Paket.
+  - Farbkalibrierung: Im Simulator mit einer Kamera, die Farben mischt und Mitteltöne
+    staucht, sinkt der mittlere Farbfehler von ΔE 7,1 auf 0,7, bei Hauttönen von 6,9 auf
+    0,6. Das wurde auch an fünf Farben geprüft, die nicht in der Kalibrierung vorkamen.
+    Das ist ein Bestwert, weil die simulierte Kamera genau so verfälscht, wie das Modell es
+    ausgleichen kann. Eine echte Kamera ist unordentlicher.
   - Ecken-Erkennung, Verschiebe-Warnung und Ein-Knopf-Einmessen: mit simuliertem Raum
     und TV, mit Störobjekten (schwarzer Lautsprecher, dunkles Bild, Sideboard, Kabel)
     und mit kopfüber hängender Kamera. Die adb-Steuerung ist mit einem Ersatzprogramm
@@ -303,6 +361,9 @@ python -m unittest discover -s tests
   - die echte Pi-Kamera (`PiCameraSource`)
   - Farbtreue, Spiegelungen und Verzögerung im echten Raum
   - eine echte Home-Assistant-Installation mit Mosquitto
-  - das Ein-Knopf-Einmessen mit echtem adb und echtem TV
+  - das Ein-Knopf-Einmessen und die Farbkalibrierung mit echtem adb und echtem TV
+    (die TV-App mit den einfarbigen Referenzfarben ist gebaut und installiert, aber die
+    Farben habe ich auf dem Bildschirm noch nicht angesehen)
+  - wie groß der Gewinn bei einer echten Pi-Kamera wird
 
   Das geht erst mit der Hardware.

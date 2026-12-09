@@ -19,6 +19,7 @@ import android.view.WindowManager
  * white (corner detection, white balance), black (black level), colored edges (LED mapping).
  * Left/Right switch, Back ends. adb: am start -n dev.ambilight.probe/.PatternActivity --ei pattern 0
  * (optional --ez caption false: no caption, used by AmbiCam's automatic calibration).
+ * --ei color <0xRRGGBB as decimal> shows one solid color instead (AmbiCam's color calibration).
  */
 class PatternActivity : Activity() {
     private lateinit var view: PatternView
@@ -28,7 +29,17 @@ class PatternActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         view = PatternView(this)
         setContentView(view)
-        view.show(intent.getIntExtra(EXTRA_PATTERN, 0), intent.getBooleanExtra(EXTRA_CAPTION, true))
+        showFrom(intent, view.pattern)
+    }
+
+    /** Pattern from `pattern`, or a full-screen solid color from `color` (0xRRGGBB as a decimal int). */
+    private fun showFrom(intent: Intent, defaultPattern: Int) {
+        val color = intent.getIntExtra(EXTRA_COLOR, -1)
+        view.show(
+            intent.getIntExtra(EXTRA_PATTERN, defaultPattern),
+            intent.getBooleanExtra(EXTRA_CAPTION, true) && color < 0,
+            if (color in 0..0xFFFFFF) color else null,
+        )
     }
 
     override fun onResume() {
@@ -47,7 +58,7 @@ class PatternActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        view.show(intent.getIntExtra(EXTRA_PATTERN, view.pattern), intent.getBooleanExtra(EXTRA_CAPTION, true))
+        showFrom(intent, view.pattern)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -64,6 +75,9 @@ class PatternActivity : Activity() {
 
         /** false: no caption (AmbiCam's automatic calibration measures right away). */
         const val EXTRA_CAPTION = "caption"
+
+        /** Solid reference color for AmbiCam's color calibration, e.g. --ei color 16711680 for pure red. */
+        const val EXTRA_COLOR = "color"
         val NAMES = listOf(
             "Weiß – Ecken erkennen, Weißabgleich",
             "Schwarz – Schwarzwert",
@@ -83,9 +97,13 @@ private class PatternView(context: Context) : View(context) {
         setShadowLayer(6f, 0f, 0f, Color.BLACK)
     }
 
-    fun show(p: Int, caption: Boolean = true) {
+    /** Full-screen color that replaces the pattern while set (null = show the pattern). */
+    private var solid: Int? = null
+
+    fun show(p: Int, caption: Boolean = true, color: Int? = null) {
         val n = PatternActivity.NAMES.size
         pattern = ((p % n) + n) % n
+        solid = color
         captionUntil = if (caption) System.currentTimeMillis() + CAPTION_MS else 0L
         invalidate()
         postDelayed({ invalidate() }, CAPTION_MS + 50)
@@ -94,6 +112,10 @@ private class PatternView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
+        solid?.let {
+            canvas.drawColor(0xFF000000.toInt() or it)
+            return
+        }
         when (pattern) {
             0 -> canvas.drawColor(Color.WHITE)
             1 -> canvas.drawColor(Color.BLACK)

@@ -46,6 +46,9 @@ class Config:
     black_threshold: float = 12.0
     black_level_rgb: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
     white_gains_rgb: list = field(default_factory=lambda: [1.0, 1.0, 1.0])
+    # result of "Farben automatisch kalibrieren" (colorprofile.py); replaces black level and gains
+    color_profile: dict = field(default_factory=dict)
+    color_profile_enabled: bool = True
 
     # smoothing and output (see smoothing.py; defaults follow HyperHDR)
     smoothing_mode: str = "spring"
@@ -100,6 +103,7 @@ class Config:
         for key in SECRET_KEYS:
             d[f"{key}_set"] = bool(d[key])
             d[key] = ""
+        d["color_profile_present"] = bool(d.pop("color_profile"))  # the big table has its own endpoint
         return d
 
     def layout(self) -> LedLayout:
@@ -162,6 +166,12 @@ def _coerce(value, current):
         return int(round(float(value)))
     if isinstance(current, float):
         return float(value)
+    if isinstance(current, dict):
+        if isinstance(value, str):
+            value = json.loads(value)
+        if not isinstance(value, dict):
+            raise ValueError("Ein Objekt wird erwartet")
+        return value
     if isinstance(current, list):
         if isinstance(value, str):
             value = json.loads(value)

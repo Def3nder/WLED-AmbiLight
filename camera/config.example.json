@@ -25,6 +25,8 @@
     1.0,
     1.0
   ],
+  "color_profile": {},
+  "color_profile_enabled": true,
   "smoothing_mode": "spring",
   "smoothing_time_ms": 150.0,
   "smoothing_prefilter": 0.0,

@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from . import geometry
+from .colorprofile import ColorProfile
 from .colors import ColorPipeline, white_gains, zone_means
 from .config import CAMERA_KEYS, Config
 from .letterbox import LetterboxDetector
@@ -64,7 +65,13 @@ class Ambilight(threading.Thread):
         self.layout = c.layout()
         self.led_to_zone = self.layout.led_to_zone() if self.layout.count else np.zeros(0, np.int64)
         self.matrix = geometry.homography(c.corners) if len(c.corners) == 4 else None
-        self.colors = ColorPipeline(c.black_level_rgb, c.white_gains_rgb, c.saturation, c.black_threshold)
+        profile = None
+        if c.color_profile_enabled and c.color_profile:
+            try:
+                profile = ColorProfile.from_dict(c.color_profile)
+            except (KeyError, ValueError, TypeError):
+                log.warning("Farbprofil in der Einstellung ist unbrauchbar und wird ignoriert")
+        self.colors = ColorPipeline(c.black_level_rgb, c.white_gains_rgb, c.saturation, c.black_threshold, profile)
         previous = None if self.smoother is None else self.smoother.current
         self.smoother = Smoother(c.smoothing_mode, c.smoothing_time_ms, c.smoothing_prefilter,
                                  c.spring_stiffness, c.spring_damping, c.scene_cut).seed(previous)
@@ -333,6 +340,9 @@ class Ambilight(threading.Thread):
                 "camera_controls": self.source.supports_controls,
                 "mqtt": self.mqtt.status() if self.mqtt is not None else {"enabled": False},
                 "drift": {k: v for k, v in self.drift.items() if k != "suggested"},
+                "color_profile": ({"created": self.cfg.color_profile.get("created"),
+                                   **self.cfg.color_profile.get("summary", {})}
+                                  if self.cfg.color_profile else None),
                 "calibration": dict(self.calibration),
                 "config": self.cfg.public_dict(),
             }

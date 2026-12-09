@@ -1,0 +1,175 @@
+"""Color profile: what the camera sees → what the TV was actually sending.
+
+The Pi shows known reference colors on the TV and measures what the camera makes of them
+(see calibration.run_color_calibration). From the pairs (sent, measured) this module fits
+
+  1. one monotone curve per color channel from the gray ramp (undoes the camera's tone curve,
+     exposure and black level in one step), then
+  2. a 3×3 matrix on top, fitted on all patches (undoes color crosstalk and the camera's
+     different color primaries), skin tones and pastels weighted higher, with a small pull
+     towards "no change" so that measurement noise cannot produce wild matrices.
+
+The honest quality measure is leave-one-out: every patch is left out once, the profile is
+fitted on the others and has to predict the one that was left out. Only that figure is reported
+as "after". All errors are ΔE76 in CIELAB, computed on the sRGB values as the TV was driven.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Patch:
+    name: str
+    group: str
+    rgb: tuple[int, int, int]
+    weight: float = 1.0
+
+
+def _build_patches() -> tuple[Patch, ...]:
+    out: list[Patch] = []
+    for v in (0, 16, 32, 48, 64, 96, 128, 160, 192, 224, 255):
+        out.append(Patch("Schwarz" if v == 0 else "Weiß" if v == 255 else f"Grau {v}", "Grau", (v, v, v)))
+    out += [
+        Patch("Rot", "Grundfarbe", (255, 0, 0)), Patch("Grün", "Grundfarbe", (0, 255, 0)),
+        Patch("Blau", "Grundfarbe", (0, 0, 255)), Patch("Cyan", "Grundfarbe", (0, 255, 255)),
+        Patch("Magenta", "Grundfarbe", (255, 0, 255)), Patch("Gelb", "Grundfarbe", (255, 255, 0)),
+        Patch("Dunkelrot", "Dunkel", (128, 0, 0)), Patch("Dunkelgrün", "Dunkel", (0, 128, 0)),
+        Patch("Dunkelblau", "Dunkel", (0, 0, 128)), Patch("Orange", "Dunkel", (255, 128, 0)),
+        Patch("Himmelblau", "Natur", (115, 170, 230)), Patch("Blattgrün", "Natur", (90, 140, 70)),
+    ]
+    out += [Patch(n, "Pastell", rgb, 1.5) for n, rgb in (
+        ("Pastell Rosa", (255, 182, 193)), ("Pastell Hellblau", (173, 216, 230)),
+        ("Pastell Mint", (152, 255, 152)), ("Pastell Flieder", (200, 162, 200)),
+        ("Pastell Pfirsich", (255, 218, 185)), ("Pastell Gelb", (255, 250, 170)))]
+    out += [Patch(n, "Haut", rgb, 2.0) for n, rgb in (
+        ("Haut sehr hell", (255, 219, 172)), ("Haut rosig", (240, 200, 180)),
+        ("Haut hell", (241, 194, 125)), ("Haut mittel", (224, 172, 105)),
+        ("Haut gebräunt", (198, 134, 66)), ("Haut dunkel", (141, 85, 36)),
+        ("Haut sehr dunkel", (92, 56, 30)))]
+    return tuple(out)
+
+
+PATCHES = _build_patches()
+GRAY = [i for i, p in enumerate(PATCHES) if p.group == "Grau"]
+WHITE_INDEX = GRAY[-1]
+
+_SRGB_TO_XYZ = np.array([[0.4124564, 0.3575761, 0.1804375],
+                         [0.2126729, 0.7151522, 0.0721750],
+                         [0.0193339, 0.1191920, 0.9503041]])
+_WHITE = np.array([0.95047, 1.0, 1.08883])
+
+
+def srgb_to_lab(rgb) -> np.ndarray:
+    c = np.clip(np.asarray(rgb, dtype=np.float64), 0, 255) / 255.0
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    xyz = (lin @ _SRGB_TO_XYZ.T) / _WHITE
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16.0 / 116.0)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], axis=-1)
+
+
+def delta_e(a, b) -> np.ndarray:
+    """ΔE76 between two sRGB colors (0..255)."""
+    return np.linalg.norm(srgb_to_lab(a) - srgb_to_lab(b), axis=-1)
+
+
+class ColorProfile:
+    """Per-channel curves followed by a 3×3 matrix: camera RGB (0..255) → TV RGB (0..255)."""
+
+    def __init__(self, xs: np.ndarray, ys: np.ndarray, matrix: np.ndarray) -> None:
+        self.xs, self.ys, self.matrix = np.asarray(xs, float), np.asarray(ys, float), np.asarray(matrix, float)
+
+    def apply(self, rgb) -> np.ndarray:
+        x = np.atleast_2d(np.asarray(rgb, dtype=np.float64))
+        lin = np.stack([np.interp(x[:, c], self.xs[c], self.ys[c]) for c in range(3)], axis=1)
+        return np.clip(lin @ self.matrix.T, 0.0, 255.0)
+
+    def to_dict(self) -> dict:
+        return {"xs": self.xs.round(3).tolist(), "ys": self.ys.round(3).tolist(),
+                "matrix": self.matrix.round(5).tolist()}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ColorProfile":
+        return cls(np.array(d["xs"]), np.array(d["ys"]), np.array(d["matrix"]))
+
+
+def _fit(sent: np.ndarray, meas: np.ndarray, weights: np.ndarray, exclude: int | None = None) -> ColorProfile:
+    ramp = sorted((i for i in GRAY if i != exclude), key=lambda i: sent[i, 0])
+    ys_one = sent[ramp, 0]
+    xs, ys = [], []
+    for c in range(3):
+        x = np.maximum.accumulate(meas[ramp, c])  # noise must not bend the curve backwards
+        xs.append(x + np.arange(len(x)) * 1e-3)  # strictly increasing for interp
+        ys.append(ys_one)
+    curves = ColorProfile(np.array(xs), np.array(ys), np.eye(3))
+    keep = [i for i in range(len(sent)) if i != exclude]
+    lin = curves.apply(meas[keep])
+    w = weights[keep][:, None]
+    ltl = lin.T @ (w * lin)
+    lam = 1e-3 * np.trace(ltl) / 3.0
+    matrix_t = np.linalg.solve(ltl + lam * np.eye(3), lin.T @ (w * sent[keep]) + lam * np.eye(3))
+    return ColorProfile(curves.xs, curves.ys, matrix_t.T)
+
+
+def build_profile(measured, patches: tuple[Patch, ...] = PATCHES) -> tuple[ColorProfile | None, dict]:
+    """Fit the profile; `measured` is the camera RGB of every patch, in patch order.
+
+    Returns (profile or None, report). The profile is None when it would not help.
+    """
+    sent = np.array([p.rgb for p in patches], dtype=np.float64)
+    meas = np.asarray(measured, dtype=np.float64)
+    if meas.shape != sent.shape:
+        raise ValueError("Zu wenige Messwerte")
+    weights = np.array([p.weight for p in patches])
+    black, white = meas[GRAY[0]], meas[GRAY[-1]]
+    if float((white - black).min()) < 30.0:
+        raise ValueError("Zu wenig Unterschied zwischen Schwarz und Weiß – Belichtung oder Verstärkung erhöhen")
+    warnings: list[str] = []
+    if float(white.max()) > 250.0:
+        warnings.append("Weiß ist überbelichtet – Verstärkung senken und erneut kalibrieren")
+
+    before = np.clip((meas - black) * (255.0 / np.maximum(white - black, 1.0)), 0, 255)
+    profile = _fit(sent, meas, weights)
+    fitted = profile.apply(meas)
+    held_out = fitted.copy()
+    for i in range(len(patches)):
+        if i in (GRAY[0], GRAY[-1]):
+            continue  # the two end points define the curves; they cannot be predicted from the others
+        held_out[i] = _fit(sent, meas, weights, exclude=i).apply(meas[i:i + 1])[0]
+    err_before, err_after = delta_e(before, sent), delta_e(held_out, sent)
+
+    def stats(mask) -> dict:
+        m = np.array(mask)
+        return {"before": round(float(err_before[m].mean()), 2), "after": round(float(err_after[m].mean()), 2)}
+
+    groups = {g: stats([p.group == g for p in patches]) for g in dict.fromkeys(p.group for p in patches)}
+    worst = np.argsort(-err_after)[:3]
+    report = {
+        "mean": stats([True] * len(patches)),
+        "max": {"before": round(float(err_before.max()), 2), "after": round(float(err_after.max()), 2)},
+        "groups": groups,
+        "worst": [{"name": patches[i].name, "error": round(float(err_after[i]), 2)} for i in worst],
+        "warnings": warnings,
+        "patches": [{
+            "name": p.name, "group": p.group, "sent": list(p.rgb),
+            "measured": [round(float(v), 1) for v in meas[i]],
+            "corrected": [round(float(v), 1) for v in fitted[i]],
+            "error_before": round(float(err_before[i]), 2), "error_after": round(float(err_after[i]), 2),
+        } for i, p in enumerate(patches)],
+    }
+    report["improved"] = report["mean"]["after"] < 0.9 * report["mean"]["before"]
+    if float(np.abs(profile.matrix).max()) > 3.0:
+        report["improved"] = False
+        warnings.append("Farbmatrix unplausibel (extreme Werte) – Messung wiederholen")
+    return (profile if report["improved"] else None), report
+
+
+def make_stored(profile: ColorProfile, report: dict) -> dict:
+    """What goes into config.json: the profile plus the table the web UI shows."""
+    summary = {k: report[k] for k in ("mean", "max", "groups", "worst", "warnings")}
+    return {"version": 1, "created": round(time.time()), **profile.to_dict(), "summary": summary,
+            "patches": report["patches"]}
