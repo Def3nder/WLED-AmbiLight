@@ -170,7 +170,7 @@ def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, pr
         if float((white_rgb - black_rgb).max()) < 30:
             raise CalibrationError("Kaum Unterschied zwischen Weiß und Schwarz – Belichtung oder Verstärkung erhöhen")
         if float(white_rgb.max()) > 250:
-            result["warning"] = "Weiß ist überbelichtet – Verstärkung etwas senken und erneut einmessen"
+            result["warning"] = "Weiß ist überbelichtet – Verstärkung auf das Minimum und/oder eine kürzere Belichtungszeit wählen, dann erneut einmessen"
         gains = white_gains(white_rgb, black_rgb)
         app.set_corners(corners)
         app.update_config({"black_level_rgb": [round(float(v), 1) for v in black_rgb],
@@ -201,6 +201,21 @@ def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, pr
             result["warning"] = "Selbsttest: Randfarben stimmen nicht – Kamerabild und Ecken prüfen"
         app.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
         return result
+
+
+def with_test_picture(app, pattern: int, action, progress=lambda step: None):
+    """Run `action` while the TV shows a test picture. Returns (result, shown).
+
+    With a TV address in the settings the Pi shows the picture itself (waking the TV if needed and sending
+    it back afterwards). Without one it only runs `action`: then whoever measures has to show the picture.
+    """
+    if not app.cfg.tv_adb_host.strip():
+        return action(), False
+    tv = app.tv_factory()
+    with tv_session(tv, app.cfg.tv_wake_wait_s, progress):
+        tv.show(pattern)
+        time.sleep(app.cfg.calibration_settle_s)
+        return action(), True
 
 
 def measure_screen(app, frames: int = 5) -> np.ndarray:
@@ -267,13 +282,18 @@ def run_color_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8
 def start(app, tv=None, kind: str = "basic") -> None:
     """Start a calibration in the background; progress and result appear in app.calibration.
 
-    kind: "basic" (corners, black level, white balance) or "colors" (reference colors → color profile).
+    kind: "basic" (corners, black level, white balance), "colors" (reference colors → color profile),
+    "exposure" (best exposure time and gain) or "pastel" (how well the camera sees pastels, measuring only).
     """
-    if kind not in ("basic", "colors"):
+    from . import exposure  # imported late: exposure itself imports this module
+
+    runners = {"basic": run_calibration, "colors": run_color_calibration,
+               "exposure": exposure.run_exposure_optimization, "pastel": exposure.run_pastel_check}
+    if kind not in runners:
         raise ValueError(f"unbekannte Art des Einmessens: {kind!r}")
     if app.calibration.get("running"):
         raise CalibrationError("Einmessen läuft bereits")
-    tv = tv or AdbTv(app.cfg.tv_adb_host, app.cfg.adb_path)
+    tv = tv or app.tv_factory()
     app.calibration = {"running": True, "kind": kind, "step": "Starte …", "started": time.time()}
 
     def progress(step: str) -> None:
@@ -282,8 +302,7 @@ def start(app, tv=None, kind: str = "basic") -> None:
 
     def work() -> None:
         try:
-            run = run_color_calibration if kind == "colors" else run_calibration
-            result = run(app, tv, app.cfg.calibration_settle_s, progress=progress)
+            result = runners[kind](app, tv, app.cfg.calibration_settle_s, app.cfg.tv_wake_wait_s, progress=progress)
             app.calibration = {"running": False, "kind": kind, "finished": time.time(), "result": result}
         except Exception as e:  # report every failure in the UI
             log.warning("Einmessen fehlgeschlagen: %s", e)

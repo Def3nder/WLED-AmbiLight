@@ -128,9 +128,19 @@ class ConfigPipelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             cfg.update({"color_profile": [1, 2]})
 
+    def test_profiles_of_the_wrong_shape_are_rejected_when_loaded(self):
+        good = {"xs": [[0, 255]] * 3, "ys": [[0, 255]] * 3, "matrix": np.eye(3).tolist()}
+        ColorProfile.from_dict(good)
+        for broken in ({**good, "xs": []}, {**good, "xs": [[0, 255]] * 2}, {**good, "matrix": [[1, 0], [0, 1]]},
+                       {**good, "ys": [[0, 128, 255]] * 3}, {**good, "xs": [[0]] * 3, "ys": [[0]] * 3},
+                       {**good, "matrix": [[float("nan")] * 3] * 3}):
+            with self.assertRaises(ValueError):
+                ColorProfile.from_dict(broken)
+
     def test_broken_profile_in_config_is_ignored(self):
-        app = Ambilight(Config(color_profile={"xs": "kaputt"}), None, SimulatedRoom(fps=30))
-        self.assertIsNone(app.colors.profile)
+        for broken in ({"xs": "kaputt"}, {"xs": [], "ys": [], "matrix": []}):
+            app = Ambilight(Config(color_profile=broken), None, SimulatedRoom(fps=30))
+            self.assertIsNone(app.colors.profile)
 
 
 class AdbColorTest(unittest.TestCase):

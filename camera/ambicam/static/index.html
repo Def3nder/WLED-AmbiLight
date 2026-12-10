@@ -39,10 +39,11 @@
   input, select { background: #0f1216; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; min-width: 0; }
   input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
   details { margin-top: 14px; } summary { cursor: pointer; color: var(--text); }
-  #profileTable { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-  #profileTable th { color: var(--muted); font-weight: 600; text-align: left; padding: 4px 6px; position: sticky; top: 0; background: var(--panel); }
-  #profileTable td { padding: 3px 6px; border-top: 1px solid var(--line); }
+  table.data, #profileTable { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  table.data th, #profileTable th { color: var(--muted); font-weight: 600; text-align: left; padding: 4px 6px; position: sticky; top: 0; background: var(--panel); }
+  table.data td, #profileTable td { padding: 3px 6px; border-top: 1px solid var(--line); }
   .sw { display: inline-block; width: 34px; height: 14px; border-radius: 3px; border: 1px solid #0006; vertical-align: middle; }
+  tr.clickrow { cursor: pointer; } tr.clickrow:hover td { background: #232934; } tr.clickrow.sel td { background: #3a2f12; }
   .ok { color: var(--ok); } .warn { color: var(--accent); } .bad { color: var(--bad); }
   #msg { margin-top: 12px; min-height: 1.4em; color: var(--muted); }
   #msg.err { color: var(--bad); } #msg.ok { color: var(--ok); }
@@ -70,13 +71,15 @@
         <button class="primary" id="saveCorners" disabled>Ecken übernehmen</button>
         <button id="zoom">Zoom auf Bildschirm</button>
         <button id="resetCorners">Ecken neu setzen</button>
-        <button id="autodetect" title="TV ausgeschaltet bei hellem Raum oder TV zeigt das weiße Testbild">Ecken automatisch erkennen</button>
+        <button id="autodetect" title="Mit TV-Adresse (adb): der TV zeigt 100 % Weiß, die Kamera sucht die helle Fläche bei kurzer Belichtung. Ohne: TV aus bei hellem Raum oder TV zeigt Weiß">Ecken automatisch erkennen</button>
       </div>
     </section>
     <section>
       <h2>Einmessen</h2>
-      <p class="hint">Am einfachsten: „Alles automatisch einmessen“ – der Pi schaltet die Testbilder per adb selbst
-        (TV-Adresse unten in den Einstellungen). Von Hand: Testbild am TV zeigen (Test-App → „Testbilder“) und messen.</p>
+      <p class="hint">Am einfachsten: „Alles automatisch einmessen“. Ist unten in den Einstellungen eine
+        <b>TV-Adresse für adb</b> eingetragen, zeigt der Pi bei <b>allen</b> Messknöpfen das passende Bild selbst
+        (und schaltet den TV bei Bedarf ein und wieder aus). Ohne TV-Adresse misst er nur, was der TV gerade
+        zeigt: Dann das Testbild am TV selbst aufrufen (Test-App → „Testbilder“).</p>
       <div class="row">
         <button class="primary" id="calAuto">Alles automatisch einmessen (per adb)</button>
         <button id="driftCheck" title="Funktioniert, wenn der TV aus und der Raum hell ist">Auf Verschiebung prüfen</button>
@@ -85,16 +88,30 @@
         <button class="primary" id="calColors" title="Zeigt ca. 40 Referenzfarben auf dem TV (Grau, Grundfarben, Pastell, Hauttöne) und berechnet daraus ein Farbprofil">Farben automatisch kalibrieren (per adb)</button>
         <button id="clearProfile">Farbprofil löschen</button>
       </div>
+      <div class="row">
+        <button class="primary" id="calExposure" title="Zeigt Schwarz, Weiß und Pastelltöne, probiert Belichtungszeit und Verstärkung durch und übernimmt die Werte, bei denen die Kamera am besten ausgenutzt wird. Dauert etwa eine Minute. Die alten Werte lassen sich wiederherstellen.">Belichtung &amp; Verstärkung optimieren (per adb)</button>
+        <button id="calPastel" title="Misst nur, wie gut die Kamera Pastelltöne trennt. Ändert keine Einstellung.">Pastelltöne prüfen (per adb)</button>
+        <button id="tvHome" title="Beendet die Testfarbe am TV (Klick auf eine Farbzeile) und zeigt wieder den Startbildschirm">Testfarbe am TV beenden</button>
+      </div>
+      <details id="exposureBox" hidden>
+        <summary id="exposureSummary"></summary>
+        <p class="hint" id="exposureAdvice"></p>
+        <table class="data" id="candidateTable"></table>
+        <p class="hint">Pastell-Verhältnis: wie weit die Farbkanäle der Pastelltöne in der Kamera auseinanderliegen, geteilt durch das, was der TV gesendet hat.
+          1,0 ist ideal, unter etwa 0,75 sieht die Kamera Pastelle blass. Ein Klick auf eine Zeile zeigt die Farbe am TV.</p>
+        <table class="data" id="pastelTable"></table>
+        <div class="row"><button id="restoreExposure" hidden>Vorherige Werte wiederherstellen</button></div>
+      </details>
       <details id="profileBox" hidden>
         <summary id="profileSummary"></summary>
-        <p class="hint">Gesendet = Farbe am TV · Kamera = roh gemessen · Korrigiert = nach dem Profil. ΔE: Abstand zur gesendeten
+        <p class="hint"><b>Ein Klick auf eine Zeile zeigt die Farbe am TV.</b> Gesendet = Farbe am TV · Kamera = roh gemessen · Korrigiert = nach dem Profil. ΔE: Abstand zur gesendeten
           Farbe, unter 3 kaum sichtbar, unter 6 gut. „nachher“ ist der ehrliche Wert: Die Farbe wurde beim Berechnen weggelassen.</p>
         <table id="profileTable"></table>
       </details>
       <div class="row">
-        <button data-cal="black">Schwarzwert messen (TV zeigt Schwarz)</button>
-        <button data-cal="white">Weißabgleich messen (TV zeigt Weiß)</button>
-        <button data-cal="camera-awb" class="camonly">Kamera-Weißabgleich (TV zeigt Weiß)</button>
+        <button data-cal="black" title="Mit TV-Adresse zeigt der Pi das schwarze Bild selbst, sonst misst er, was der TV gerade zeigt">Schwarzwert messen</button>
+        <button data-cal="white" title="Mit TV-Adresse zeigt der Pi das weiße Bild selbst, sonst misst er, was der TV gerade zeigt">Weißabgleich messen</button>
+        <button data-cal="camera-awb" class="camonly" title="Mit TV-Adresse zeigt der Pi das weiße Bild selbst">Kamera-Weißabgleich</button>
         <button id="sides">LED-Seiten prüfen</button>
         <button id="wledInfo">WLED prüfen</button>
       </div>
@@ -125,6 +142,15 @@
           <label>Richtung<select name="clockwise"><option value="true">im Uhrzeigersinn</option><option value="false">gegen den Uhrzeigersinn</option></select></label>
           <label>Versatz (LEDs)<input name="offset" type="number"></label>
         </fieldset>
+        <fieldset><legend>Bildausrichtung</legend>
+          <label class="check"><input type="checkbox" name="flip_vertical"> Bild vertikal spiegeln (oben ↔ unten)</label>
+          <label class="check"><input type="checkbox" name="flip_horizontal"> Bild horizontal spiegeln (links ↔ rechts)</label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Hängt die Kamera <b>kopfüber</b>, braucht es <b>beides</b> (eine Drehung um 180°). Nur vertikal gespiegelt steht das Bild
+            zwar aufrecht, aber links und rechts sind vertauscht: Die LEDs leuchten dann auf der falschen Seite. Beim Umschalten werden
+            die gespeicherten Bildschirmecken automatisch mitgedreht.</div>
+          <button type="button" id="upsideDown" style="grid-column: 1 / -1" title="Setzt beide Häkchen und speichert">Kamera hängt kopfüber (beides spiegeln)</button>
+        </fieldset>
         <fieldset><legend>Abtastung</legend>
           <label>Randtiefe (% der Bildhöhe)<input name="depth_percent" type="number" step="0.5" min="2" max="40"></label>
           <label>Rand ignorieren (%)<input name="inset_percent" type="number" step="0.5" min="0" max="10"></label>
@@ -133,6 +159,12 @@
         <fieldset><legend>Farben</legend>
           <label>Helligkeit (0–1)<input name="brightness" type="number" step="0.05" min="0" max="1"></label>
           <label>Sättigung (1 = unverändert)<input name="saturation" type="number" step="0.05" min="0" max="3"></label>
+          <label>Weichzeichnung über die LEDs<select name="led_blur"><option value="0">Stufe 0 – aus</option><option value="1">Stufe 1 – 0,4 LEDs</option><option value="2">Stufe 2 – 0,5 LEDs</option><option value="3">Stufe 3 – 0,6 LEDs</option><option value="4">Stufe 4 – 0,7 LEDs</option><option value="5">Stufe 5 – 0,9 LEDs</option><option value="6">Stufe 6 – 1,1 LEDs</option><option value="7">Stufe 7 – 1,4 LEDs</option><option value="8">Stufe 8 – 1,7 LEDs</option><option value="9">Stufe 9 – 2,1 LEDs</option><option value="10">Stufe 10 – 2,6 LEDs</option><option value="11">Stufe 11 – 3,1 LEDs</option><option value="12">Stufe 12 – 3,9 LEDs</option><option value="13">Stufe 13 – 4,7 LEDs</option><option value="14">Stufe 14 – 5,8 LEDs</option><option value="15">Stufe 15 – 7,1 LEDs</option><option value="16">Stufe 16 – 8,8 LEDs</option><option value="17">Stufe 17 – 10,8 LEDs</option><option value="18">Stufe 18 – 13,2 LEDs</option><option value="19">Stufe 19 – 16,3 LEDs</option><option value="20">Stufe 20 – 20,0 LEDs</option></select></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Mischt jede LED mit ihren Nachbarn entlang des Streifens (Gauß-Weichzeichner, Wert = Breite in LEDs).
+            Das macht Übergänge zwischen hellen und dunklen Bereichen weich und das Licht an der Wand gleichmäßiger.
+            Die 20 Stufen sind logarithmisch (jede ist etwa 23 % breiter als die davor), die Zahl danach ist die Breite in LEDs. Mit etwa 200 LEDs um einen 55-Zoll-TV sind die Stufen 9–12 (etwa 2–4 LEDs) ein guter Anfang. Das ist etwas anderes als die Glättung,
+            die nur die <i>Zeit</i> weichzeichnet. Die Enden des Streifens gelten als nicht verbunden.</div>
           <label>Schwarzschwelle (0–255)<input name="black_threshold" type="number" step="1" min="0" max="128"></label>
           <label class="check"><input type="checkbox" name="color_profile_enabled"> Farbprofil verwenden</label>
         </fieldset>
@@ -152,6 +184,7 @@
         <fieldset><legend>Ein-Knopf-Einmessen und Überwachung</legend>
           <label>TV-Adresse für adb<input name="tv_adb_host" placeholder="192.168.1.77"></label>
           <label>Wartezeit je Testbild (s)<input name="calibration_settle_s" type="number" step="0.5" min="0.5" max="10"></label>
+          <label>Wartezeit nach dem Einschalten des TV (s)<input name="tv_wake_wait_s" type="number" step="1" min="0" max="60"></label>
           <label class="check"><input type="checkbox" name="drift_check"> Warnen, wenn die Kamera verschoben wurde</label>
           <label>Toleranz (% der TV-Breite)<input name="drift_tolerance_percent" type="number" step="0.5" min="0.5" max="20"></label>
         </fieldset>
@@ -167,9 +200,50 @@
           <label>Discovery-Präfix<input name="mqtt_discovery_prefix"></label>
         </fieldset>
         <fieldset class="camonly"><legend>Kamera</legend>
-          <label>Belichtung (µs, Vielfaches von 8333)<input name="exposure_us" type="number" step="8333" min="1000"></label>
-          <label>Verstärkung<input name="analogue_gain" type="number" step="0.1" min="1" max="16"></label>
-          <label>Fokus (Dioptrien = 1/Abstand in m)<input name="lens_position" type="number" step="0.01" min="0" max="10"></label>
+          <label>Belichtungszeit<select name="exposure_us" id="exposure">
+            <option value="500">1/2000 s – nur 1/16 so hell wie Standard</option>
+            <option value="1000">1/1000 s – ⅛ so hell wie Standard</option>
+            <option value="2000">1/500 s – ¼ so hell wie Standard</option>
+            <option value="4000">1/250 s – halb so hell wie Standard</option>
+            <option value="8333">1/120 s – Standard</option>
+            <option value="16667">1/60 s – doppelt so hell</option>
+            <option value="25000">1/40 s – dreimal so hell</option>
+            <option value="33333">1/30 s – viermal so hell</option></select></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            <b>Bild überstrahlt (weiße Flächen ohne Zeichnung)?</b> Erst die Verstärkung auf das Minimum, dann eine
+            kürzere Zeit wählen. Bei einem hellen HDR-TV muss das <i>weiße Testbild</i> deutlich unter dem
+            Maximum bleiben (um 180–220 von 255), sonst ist für echte HDR-Spitzlichter kein Platz mehr.
+            <b>Zu dunkel?</b> Zuerst die Zeit verlängern, dann die Verstärkung erhöhen.<br>
+            1/120 s und längere Stufen sind ganze Vielfache eines Bildwechsels des 120-Hz-Panels und vermeiden
+            Streifen. Kürzere Zeiten sehen nur einen Teil eines Bildwechsels: Hat das Panel eine gepulste
+            Hintergrundbeleuchtung, kann das Kamerabild dann flackern oder Streifen zeigen. Bei ruhiger
+            Anzeige in der Weboberfläche ist alles gut. Mehr als ein Kamerabild lang darf die Zeit nicht sein
+            (60 Bilder/s: höchstens 1/60 s, 30 Bilder/s: höchstens 1/30 s). Solche Stufen sind ausgegraut.</div>
+          <label>Kürzeste Belichtung für „TV zeigt Weiß“ (µs)<input name="corner_white_exposure_us" type="number" step="100" min="100" max="20000"></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Mit eingetragener TV-Adresse zeigt „Ecken automatisch erkennen“ zuerst <b>100 % Weiß</b> am TV und sucht die helle
+            Fläche mit dieser kurzen Belichtung (Standard 500 µs = 1/2000 s): Der Raum bleibt dabei fast schwarz, nur der Bildschirm
+            leuchtet. Wird er so nicht klar erkannt, probiert AmbiCam nacheinander längere Zeiten (¼×, 1×, 4×, 16× dieses Werts) und
+            nimmt die kürzeste, die funktioniert. Danach ist die Belichtung wieder wie vorher; die LEDs behalten ihre Farben.</div>
+          <label>Belichtungsfaktor für die Ecken-Erkennung (×)<input name="corner_exposure_factor" type="number" step="1" min="1" max="64"></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Ohne TV-Adresse (oder wenn die weiße Fläche nicht gefunden wird) versucht „Ecken automatisch erkennen“ es zuerst mit der normalen Belichtung. Findet es nichts (TV aus,
+            Raum dämmrig, Belichtung kurz für den hellen HDR-TV), wird die Belichtung <b>vorübergehend</b> um diesen
+            Faktor verlängert (höchstens auf 1/4 s), erneut erkannt und danach wieder zurückgestellt. Die LEDs
+            behalten dabei ihre letzten Farben. 1 = nie verlängern.</div>
+          <label data-cam="pi">Verstärkung<input name="analogue_gain" type="number" step="0.1" min="1" max="16"></label>
+          <label data-cam="pi">Fokus (Dioptrien = 1/Abstand in m)<input name="lens_position" type="number" step="0.01" min="0" max="10"></label>
+          <label data-cam="pi">Weißabgleich: Rot-Verstärkung<input name="colour_gain_red" type="number" step="0.01" min="0.5" max="4"></label>
+          <label data-cam="pi">Weißabgleich: Blau-Verstärkung<input name="colour_gain_blue" type="number" step="0.01" min="0.5" max="4"></label>
+          <div class="hint" data-cam="pi" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Die Pi-Kamera nimmt im manuellen Betrieb keine Farbtemperatur in Kelvin an, sondern diese zwei Verstärkungen.
+            Mehr Rot macht das Bild wärmer, mehr Blau kälter. Am einfachsten: weißes Testbild zeigen und
+            <b>„Kamera-Weißabgleich“</b> drücken. Das setzt beide Werte und nennt die Farbtemperatur, die die Kamera dabei
+            geschätzt hat. Den Rest gleicht das Farbprofil aus.</div>
+          <label data-cam="usb">Verstärkung (Gain)<input name="usb_gain" type="number" step="1" min="0" max="255"></label>
+          <label data-cam="usb">Farbtemperatur (K)<input name="usb_white_balance_k" type="number" step="100" min="2000" max="10000"></label>
+          <label data-cam="usb">Netzfrequenz<select name="mains_hz"><option value="50">50 Hz (Europa)</option><option value="60">60 Hz</option></select></label>
+          <div id="camNotes" class="hint" style="grid-column: 1 / -1"></div>
         </fieldset>
       </form>
       <div class="row"><button class="primary" id="save">Einstellungen speichern</button></div>
@@ -192,12 +266,17 @@ function say(text, kind = "") { const m = $("#msg"); m.textContent = text; m.cla
 
 // --- settings form ---------------------------------------------------------------
 function fillForm(cfg) {
+  const exposure = $("#exposure");
+  if (![...exposure.options].some((o) => o.value === String(cfg.exposure_us))) {  // an unusual value from config.json
+    exposure.add(new Option(`Eigener Wert: ${cfg.exposure_us} µs (1/${Math.round(1e6 / cfg.exposure_us)} s)`, String(cfg.exposure_us)));
+  }
   for (const el of $("#settings").elements) {
     if (!el.name || !(el.name in cfg)) continue;
     if (el.type === "checkbox") el.checked = !!cfg[el.name];
     else el.value = String(cfg[el.name]);
   }
   $("#enabled").checked = cfg.enabled;
+  setColourGains(cfg.colour_gains);
   passwordHint(cfg.mqtt_password_set);
   showModeFields();
 }
@@ -211,9 +290,18 @@ function showModeFields() {
   document.querySelectorAll("[data-modes]").forEach((el) => el.style.display = el.dataset.modes.split(" ").includes(mode) ? "" : "none");
 }
 $("#settings").elements.smoothing_mode.onchange = showModeFields;
+function setColourGains(g) {
+  const f = $("#settings").elements;
+  if (g && g.length === 2) { f.colour_gain_red.value = String(g[0]); f.colour_gain_blue.value = String(g[1]); }
+}
 function readForm() {
   const out = {};
   for (const el of $("#settings").elements) if (el.name) out[el.name] = el.type === "checkbox" ? el.checked : el.value;
+  const f = $("#settings").elements;  // the two white balance fields belong to one setting
+  if (f.colour_gain_red.value !== "" && f.colour_gain_blue.value !== "") {
+    out.colour_gains = JSON.stringify([Number(f.colour_gain_red.value), Number(f.colour_gain_blue.value)]);
+  }
+  delete out.colour_gain_red; delete out.colour_gain_blue;
   return out;
 }
 $("#save").onclick = async () => {
@@ -221,6 +309,16 @@ $("#save").onclick = async () => {
     const r = await api("/api/config", readForm());
     say(r.changed.length ? "Gespeichert: " + r.changed.join(", ") : "Keine Änderung", "ok");
     const s = await api("/api/status"); passwordHint(s.config.mqtt_password_set);
+  } catch (e) { say(e.message, "err"); }
+};
+$("#upsideDown").onclick = async () => {
+  const f = $("#settings").elements;
+  f.flip_vertical.checked = f.flip_horizontal.checked = true;
+  try {
+    await api("/api/config", {flip_vertical: true, flip_horizontal: true});
+    status = await api("/api/status");
+    pts = (status.config.corners || []).map((p) => [...p]); edited = false; updateHint(); drawOverlay();
+    say("Bild um 180° gedreht. Gespeicherte Bildschirmecken wurden mitgedreht.", "ok");
   } catch (e) { say(e.message, "err"); }
 };
 $("#enabled").onchange = (e) => api("/api/config", {enabled: e.target.checked}).catch((err) => say(err.message, "err"));
@@ -296,7 +394,7 @@ $("#zoom").onclick = () => {
   refreshSnapshot(); drawOverlay();
 };
 $("#autodetect").onclick = async () => {
-  try { const r = await api("/api/autodetect", {}); pts = r.corners; edited = false; updateHint(); drawOverlay(); say(`Bildschirm erkannt (${r.method})`, "ok"); }
+  try { const r = await api("/api/autodetect", {}); pts = r.corners; edited = false; updateHint(); drawOverlay(); say(`Bildschirm erkannt (${r.method})` + (r.note ? " – " + r.note : ""), "ok"); }
   catch (e) { say(e.message, "err"); }
 };
 let calibrationWasRunning = false;
@@ -329,7 +427,7 @@ async function loadProfile() {
   const skin = g["Haut"] ? ` · Hauttöne ${g["Haut"].before} → ${g["Haut"].after}` : "";
   const when = p.created ? new Date(p.created * 1000).toLocaleString("de-DE") : "";
   $("#profileSummary").textContent = `Farbprofil von ${when}${p.enabled ? "" : " (ausgeschaltet)"}: mittlerer Fehler ΔE ${m.before} → ${m.after}${skin}`;
-  const rows = (p.patches || []).map((r) => `<tr><td>${r.name}</td>
+  const rows = (p.patches || []).map((r) => `<tr class="clickrow" data-rgb="${r.sent.join(",")}" data-name="${r.name}"><td>${r.name}</td>
     <td><span class="sw" style="background:${rgbCss(r.sent)}"></span></td>
     <td><span class="sw" style="background:${rgbCss(r.measured)}"></span></td>
     <td><span class="sw" style="background:${rgbCss(r.corrected)}"></span></td>
@@ -345,26 +443,120 @@ function showColorResult(r) {
   else say(r.note || ("Profil nicht übernommen. " + warn), "err");
   loadProfile();
 }
+const KIND_LABEL = {basic: "Einmessen", colors: "Farbkalibrierung", exposure: "Belichtung optimieren", pastel: "Pastell-Prüfung"};
+const BUSY_BUTTONS = ["#calAuto", "#calColors", "#calExposure", "#calPastel"];
+const setBusy = (b) => BUSY_BUTTONS.forEach((id) => $(id).disabled = b);
 function showCalibration(c) {
   if (c.running) {
-    calibrationWasRunning = true; $("#calAuto").disabled = $("#calColors").disabled = true;
-    say((c.kind === "colors" ? "Farbkalibrierung: " : "Einmessen: ") + c.step); return;
+    calibrationWasRunning = true; setBusy(true);
+    say(`${KIND_LABEL[c.kind] || "Einmessen"}: ${c.step}`); return;
   }
-  $("#calAuto").disabled = $("#calColors").disabled = false;
+  setBusy(false);
   if (!calibrationWasRunning) return;
   calibrationWasRunning = false;
-  if (c.error) { say((c.kind === "colors" ? "Farbkalibrierung" : "Einmessen") + " fehlgeschlagen: " + c.error, "err"); return; }
+  if (c.error) { say(`${KIND_LABEL[c.kind] || "Einmessen"} fehlgeschlagen: ${c.error}`, "err"); return; }
   if (c.kind === "colors") { showColorResult(c.result || {}); return; }
+  if (c.kind === "exposure") { showExposureResult(c.result || {}); return; }
+  if (c.kind === "pastel") { showPastelResult(c.result || {}); return; }
   const r = c.result || {};
   const extra = [r.note, r.warning].filter(Boolean).join(" · ");
   say((r.ok ? "Eingemessen: Ecken, Schwarzwert und Weißabgleich übernommen, Selbsttest bestanden." : "Eingemessen, aber Selbsttest auffällig.") + (extra ? " " + extra : ""), r.ok && !r.warning ? "ok" : "err");
   pts = (status.config.corners || []).map((p) => [...p]); edited = false; updateHint(); drawOverlay();
 }
 
-// --- calibration -----------------------------------------------------------------
-document.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => {
-  try { const r = await api("/api/calibrate", {what: b.dataset.cal}); say("Gemessen: " + JSON.stringify(Object.values(r)[0]), "ok"); }
+// --- exposure, pastels, TV color rows --------------------------------------------
+let previousCamera = null;
+const fmtGain = (g) => Number.isInteger(g) ? String(g) : g.toFixed(2);
+const fmtExposure = (us) => us >= 1000 ? `${(us / 1000).toFixed(1)} ms (1/${Math.round(1e6 / us)} s)` : `${us} µs (1/${Math.round(1e6 / us)} s)`;
+const ratioClass = (r) => r >= 0.9 ? "ok" : r >= 0.75 ? "warn" : "bad";
+function pastelRows(list) {
+  const rows = list.map((p) => `<tr class="clickrow" data-rgb="${p.sent.join(",")}" data-name="${p.name}"><td>${p.name}</td>
+    <td><span class="sw" style="background:${rgbCss(p.sent)}"></span></td>
+    <td><span class="sw" style="background:${rgbCss(p.normalized)}"></span></td>
+    <td class="${ratioClass(p.chroma_ratio)}">${p.chroma_ratio.toFixed(2)}</td><td>${p.clipped ? "überstrahlt" : ""}</td></tr>`).join("");
+  return `<tr><th>Pastellton</th><th>Gesendet</th><th>Kamera (normiert)</th><th>Verhältnis</th><th></th></tr>${rows}`;
+}
+function syncCameraFields() {
+  const c = status.config;
+  const ex = $("#exposure");
+  if (![...ex.options].some((o) => o.value === String(c.exposure_us))) ex.add(new Option(`Eigener Wert: ${c.exposure_us} µs`, String(c.exposure_us)));
+  ex.value = String(c.exposure_us);
+  for (const name of ["analogue_gain", "usb_gain"]) $("#settings").elements[name].value = String(c[name]);
+}
+async function showExposureResult(r) {
+  const ch = r.chosen;
+  const gainKey = Object.keys(r.previous).find((k) => k !== "exposure_us");
+  $("#exposureSummary").textContent = `Optimiert: Belichtung ${fmtExposure(ch.exposure_us)}, Verstärkung ${fmtGain(ch.gain)} – Weiß ${Math.round(Math.max(...ch.white))} von 255, Pastell-Verhältnis ${r.pastel_ratio.toFixed(2)}`;
+  $("#exposureAdvice").textContent = [r.advice, ...(r.warnings || [])].join(" ");
+  const rows = r.candidates.map((c) => `<tr class="${c.target === ch.target ? "sel" : ""}"><td>${c.target}${c.target === ch.target ? " ✓" : ""}</td>
+    <td>${fmtExposure(c.exposure_us)}</td><td>${fmtGain(c.gain)}</td><td>${c.range}</td>
+    <td class="${ratioClass(c.pastel_ratio)}">${c.pastel_ratio.toFixed(2)}</td><td>${c.clipped ? "überstrahlt" : ""}</td></tr>`).join("");
+  $("#candidateTable").innerHTML = `<tr><th>Ziel Weiß</th><th>Belichtung</th><th>Verstärkung</th><th>Umfang Weiß–Schwarz</th><th>Pastell-Verhältnis</th><th></th></tr>${rows}`;
+  $("#pastelTable").innerHTML = pastelRows(r.pastel);
+  previousCamera = r.previous;
+  $("#restoreExposure").hidden = false;
+  $("#restoreExposure").textContent = `Vorherige Werte wiederherstellen (${fmtExposure(r.previous.exposure_us)}, Verstärkung ${fmtGain(r.previous[gainKey])})`;
+  $("#exposureBox").hidden = false; $("#exposureBox").open = true;
+  say(`Belichtung ${fmtExposure(ch.exposure_us)}, Verstärkung ${fmtGain(ch.gain)} übernommen. ` + (r.warnings || []).join(" "), (r.warnings || []).length ? "err" : "ok");
+  status = await api("/api/status"); syncCameraFields();
+}
+function showPastelResult(r) {
+  $("#exposureSummary").textContent = `Pastell-Prüfung: mittleres Verhältnis ${r.pastel_ratio.toFixed(2)} (nichts verändert)`;
+  $("#exposureAdvice").textContent = [r.advice, ...(r.warnings || [])].join(" ");
+  $("#candidateTable").innerHTML = "";
+  $("#pastelTable").innerHTML = pastelRows(r.pastel);
+  $("#restoreExposure").hidden = !previousCamera;  // a pure measurement changes nothing: an earlier "restore" stays possible
+  $("#exposureBox").hidden = false; $("#exposureBox").open = true;
+  const clipped = (r.warnings || []).length > 0;
+  say(clipped ? [r.advice, ...r.warnings].join(" ") : `Pastelltöne: Verhältnis ${r.pastel_ratio.toFixed(2)}. ${r.advice}`,
+      !clipped && r.pastel_ratio >= 0.75 ? "ok" : "err");
+}
+$("#calExposure").onclick = async () => {
+  try { await api("/api/optimize-exposure", {}); calibrationWasRunning = true; say("Belichtung optimieren: gestartet …"); }
   catch (e) { say(e.message, "err"); }
+};
+$("#calPastel").onclick = async () => {
+  try { await api("/api/check-pastels", {}); calibrationWasRunning = true; say("Pastell-Prüfung: gestartet …"); }
+  catch (e) { say(e.message, "err"); }
+};
+$("#restoreExposure").onclick = async () => {
+  try {
+    await api("/api/config", previousCamera);
+    status = await api("/api/status"); syncCameraFields();
+    $("#restoreExposure").hidden = true;
+    say("Vorherige Kamera-Werte wiederhergestellt", "ok");
+  } catch (e) { say(e.message, "err"); }
+};
+$("#tvHome").onclick = async () => {
+  try { await api("/api/tv-color", {home: true}); document.querySelectorAll("tr.clickrow.sel").forEach((r) => r.classList.remove("sel")); say("TV zeigt wieder den Startbildschirm", "ok"); }
+  catch (e) { say(e.message, "err"); }
+};
+document.addEventListener("click", async (ev) => {  // a click on a color row shows that color on the TV
+  const row = ev.target.closest("tr.clickrow");
+  if (!row) return;
+  const rgb = row.dataset.rgb.split(",").map(Number);
+  document.querySelectorAll("tr.clickrow.sel").forEach((r) => r.classList.remove("sel"));
+  row.classList.add("sel");
+  say(`TV zeigt: ${row.dataset.name} (${rgb.join(", ")}) …`);
+  try { await api("/api/tv-color", {rgb}); say(`TV zeigt: ${row.dataset.name} (${rgb.join(", ")}). „Testfarbe am TV beenden“ stellt den Startbildschirm wieder her.`, "ok"); }
+  catch (e) { row.classList.remove("sel"); say(e.message, "err"); }
+});
+
+// --- calibration -----------------------------------------------------------------
+const CAL_TEXT = {black: ["Schwarzwert", "black_level_rgb"], white: ["Weißabgleich", "white_gains_rgb"],
+                  "camera-awb": ["Kamera-Weißabgleich", "colour_gains"]};
+document.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => {
+  const [name, key] = CAL_TEXT[b.dataset.cal], hasTv = !!(status && status.config.tv_adb_host);
+  document.querySelectorAll("[data-cal]").forEach((x) => x.disabled = true);
+  say(hasTv ? `${name}: zeige das Testbild am TV und messe … (kann bis zu 15 s dauern)` : `${name}: messe …`);
+  try {
+    const r = await api("/api/calibrate", {what: b.dataset.cal});
+    const kelvin = r.colour_temperature ? ` (Kamera schätzt ca. ${r.colour_temperature} K)` : "";
+    say(`${name} gemessen: ${JSON.stringify(r[key])}${kelvin}` + (r.shown ? " (Testbild vom Pi gezeigt)"
+        : " – ohne TV-Adresse wurde gemessen, was der TV gerade zeigt"), r.shown ? "ok" : "");
+    if (b.dataset.cal === "camera-awb") { status = await api("/api/status"); setColourGains(status.config.colour_gains); }
+  } catch (e) { say(e.message, "err"); }
+  document.querySelectorAll("[data-cal]").forEach((x) => x.disabled = false);
 });
 $("#sides").onclick = async () => {
   try { await api("/api/test-sides", {seconds: 5}); say("5 s: oben rot, rechts grün, unten blau, links gelb, LED 1–3 weiß", "ok"); }
@@ -408,7 +600,12 @@ function drawLeds() {
 async function poll() {
   try {
     status = await api("/api/status");
-    $("#fps").textContent = `${status.stats.fps.toFixed(0)} B/s · ${status.stats.process_ms.toFixed(1)} ms`;
+    const tm = status.timing || {fps: 0, median_ms: 0, max_gap_ms: 0, stalls: 0};
+    const stutter = tm.stalls > 0 && tm.max_gap_ms > 200;  // a pause of the camera of a fifth of a second or more
+    $("#fps").textContent = stutter ? `Kamera ruckelt: Pause bis ${tm.max_gap_ms.toFixed(0)} ms` : `${tm.fps.toFixed(0)} B/s · ${status.stats.process_ms.toFixed(1)} ms`;
+    $("#fps").className = "chip" + (stutter ? " bad" : "");
+    $("#fps").title = `Kamera: ${tm.fps} Bilder/s (üblicher Abstand ${tm.median_ms} ms), längste Pause ${tm.max_gap_ms} ms, ` +
+      `${tm.stalls} Aussetzer in den letzten 5 s. Verarbeitung je Bild: ${status.stats.process_ms.toFixed(1)} ms.`;
     const w = $("#wled");
     if (!status.config.wled_host) { w.textContent = "WLED: keine Adresse"; w.className = "chip"; }
     else if (status.wled_error) { w.textContent = "WLED: " + status.wled_error; w.className = "chip bad"; }
@@ -424,6 +621,12 @@ async function poll() {
     showCalibration(status.calibration || {});
     const e = $("#err"); e.hidden = !status.stats.error; e.textContent = status.stats.error || "";
     document.querySelectorAll(".camonly").forEach((el) => el.style.display = status.camera_controls ? "" : "none");
+    const cam = status.camera || {kind: "other", notes: []};
+    const camFps = cam.kind === "usb" ? status.config.usb_fps : status.config.fps;  // the shutter cannot stay open longer than a frame
+    for (const o of $("#exposure").options) o.disabled = Number(o.value) > 1e6 / camFps + 1;
+    document.querySelectorAll("[data-cam]").forEach((el) => el.style.display = el.dataset.cam === cam.kind ? "" : "none");
+    document.querySelectorAll('[data-cal="camera-awb"]').forEach((el) => el.style.display = cam.auto_white_balance ? "" : "none");
+    $("#camNotes").innerHTML = cam.notes.map((n) => "• " + n.replace(/</g, "&lt;")).join("<br>");
     if (!formLoaded) {
       fillForm(status.config); formLoaded = true;
       if (status.config.corners.length === 4) pts = status.config.corners.map((p) => [...p]);
@@ -434,18 +637,19 @@ async function poll() {
   setTimeout(poll, 250);
 }
 function refreshSnapshot() {
+  // a real live stream (MJPEG): every new camera frame arrives at once, up to 12 per second
   const v = view ? `&x=${view[0] | 0}&y=${view[1] | 0}&w=${view[2] | 0}&h=${view[3] | 0}` : "";
-  $("#snap").src = q(`/snapshot.jpg?t=${Date.now()}${v}`);
+  $("#snap").src = q(`/stream.mjpg?fps=12&width=960&t=${Date.now()}${v}`);
 }
-function refreshImages() {
-  refreshSnapshot();
+function refreshImages() {  // the rectified picture is small and changes slowly: a few images per second are enough
   if (status && status.config.corners.length === 4) $("#rect").src = q("/rectified.jpg?t=" + Date.now());
-  setTimeout(refreshImages, 700);
+  setTimeout(refreshImages, 500);
 }
+$("#snap").onerror = () => setTimeout(refreshSnapshot, 2000);  // the stream broke off (restart, network): reconnect
 $("#rect").onload = (e) => { e.target.style.display = "block"; };
 $("#rect").onerror = (e) => { e.target.style.display = "none"; };
 window.onresize = () => { drawOverlay(); if (status) drawLeds(); };
-updateHint(); poll(); refreshImages(); loadProfile();
+updateHint(); poll(); refreshSnapshot(); refreshImages(); loadProfile();
 </script>
 </body>
 </html>

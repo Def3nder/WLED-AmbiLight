@@ -3,19 +3,28 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import shutil
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
 
 from .layout import CORNERS, LedLayout
 from .smoothing import MODES
 
-CAMERA_KEYS = {"exposure_us", "analogue_gain", "colour_gains", "lens_position", "fps"}
+log = logging.getLogger("ambicam.config")
+
+CAMERA_KEYS = {"exposure_us", "analogue_gain", "colour_gains", "lens_position", "fps",
+               "usb_gain", "usb_white_balance_k", "mains_hz"}
 SMOOTHING_KEYS = {"smoothing_mode", "smoothing_time_ms", "smoothing_prefilter", "spring_stiffness",
                   "spring_damping", "scene_cut"}
 MQTT_KEYS = {"mqtt_enabled", "mqtt_host", "mqtt_port", "mqtt_user", "mqtt_password", "mqtt_tls",
              "mqtt_base_topic", "mqtt_discovery_prefix", "mqtt_node_id"}
 SECRET_KEYS = {"mqtt_password"}
+FLIP_KEYS = {"flip_horizontal", "flip_vertical"}
+# What the calibration *measures* (corners, black level, white balance, color profile). It lives in its own
+# file next to the settings, so that the settings stay short and readable: config.json → config.calibration.json
+CALIBRATION_KEYS = ("corners", "black_level_rgb", "white_gains_rgb", "colour_gains", "color_profile")
 
 
 @dataclass
@@ -43,6 +52,7 @@ class Config:
     # colors
     brightness: float = 0.8
     saturation: float = 1.25
+    led_blur: int = 0  # soften along the strip: level 0..20 (0 = off), logarithmic, see colors.blur_sigma
     black_threshold: float = 12.0
     black_level_rgb: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
     white_gains_rgb: list = field(default_factory=lambda: [1.0, 1.0, 1.0])
@@ -66,10 +76,21 @@ class Config:
     drift_check: bool = True  # warn when the TV outline no longer matches the corners
     drift_tolerance_percent: float = 2.0  # of the TV width
 
+    # automatic corner detection finds nothing at the normal exposure (TV off, dim room, short exposure for a
+    # bright HDR TV): then it is repeated with the exposure multiplied by this factor (at most 0.25 s)
+    corner_exposure_factor: float = 16.0
+    corner_white_exposure_us: int = 500   # shortest exposure for the "TV shows white" corner detection
+    exposure_settle_s: float = 0.5  # wait after changing the exposure, plus a few frames of the new length
+
     # one-button calibration: the Pi shows the test pictures on the TV via adb
     tv_adb_host: str = ""
     adb_path: str = "adb"
     calibration_settle_s: float = 1.5  # wait after switching the test picture
+    tv_wake_wait_s: float = 8.0  # wait after waking the TV from standby before the first picture
+
+    # orientation of the camera picture (software, for every camera). A camera that hangs upside down needs both.
+    flip_horizontal: bool = False  # left <-> right
+    flip_vertical: bool = False  # top <-> bottom
 
     # camera (Raspberry Pi Camera Module 3); everything fixed, nothing automatic
     camera: str = "picamera"
@@ -80,6 +101,15 @@ class Config:
     analogue_gain: float = 2.0
     colour_gains: list = field(default_factory=lambda: [1.8, 1.6])  # red, blue
     lens_position: float = 0.25  # dioptres = 1 / distance in metres (4 m)
+
+    # USB webcam (source "usb"): fixed values instead of its automatics; exposure_us is shared with the Pi camera
+    usb_width: int = 1280
+    usb_height: int = 720
+    usb_fps: int = 30
+    usb_format: str = "MJPG"  # "MJPG" (compressed, 720p/30 fps over USB 2) or "YUYV" (uncompressed, much slower)
+    usb_gain: int = 64  # UVC gain, camera specific range (C310: 0..255)
+    usb_white_balance_k: int = 4500  # color temperature in Kelvin
+    mains_hz: int = 50  # 50 or 60: tells the camera which flicker of artificial light to avoid
 
     # web interface
     web_bind: str = "0.0.0.0"
@@ -111,7 +141,20 @@ class Config:
                          self.start_corner, self.clockwise, self.offset)
 
     def to_dict(self) -> dict:
+        """Everything, settings and calibration together."""
         return asdict(self)
+
+    def settings_dict(self) -> dict:
+        """What the user chose: goes to config.json."""
+        d = asdict(self)
+        for key in CALIBRATION_KEYS:
+            d.pop(key)
+        return d
+
+    def calibration_dict(self) -> dict:
+        """What the calibration measured: goes to config.calibration.json."""
+        d = asdict(self)
+        return {key: d[key] for key in CALIBRATION_KEYS}
 
     def update(self, changes: dict) -> set[str]:
         """Apply values from the web UI with type conversion. Returns the changed keys."""
@@ -131,6 +174,10 @@ class Config:
             new = _coerce(value, current)
             if key == "start_corner" and new not in CORNERS:
                 raise ValueError(f"start_corner muss eins von {CORNERS} sein")
+            if key == "usb_format":
+                new = new.upper()
+                if new not in ("MJPG", "YUYV"):
+                    raise ValueError("usb_format muss MJPG oder YUYV sein")
             if key == "smoothing_mode" and new not in MODES:
                 raise ValueError(f"smoothing_mode muss eins von {MODES} sein")
             if new != current:
@@ -141,20 +188,74 @@ class Config:
 
     @classmethod
     def load(cls, path: str) -> "Config":
+        """Read the settings and, next to them, the calibration (config.json + config.calibration.json).
+
+        Older versions kept everything in config.json: such a file is split up on the first start
+        (a copy is kept as config.json.bak).
+        """
         cfg = cls()
+        legacy = False
         if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            cfg.update({k: v for k, v in data.items()})
+            data = _read_json(path)
+            cfg.update(data)
+            legacy = any(key in data for key in CALIBRATION_KEYS)
+        cal_path = calibration_path(path)
+        if os.path.exists(cal_path):
+            try:
+                stored = _read_json(cal_path)
+            except (OSError, ValueError) as e:
+                log.warning("Kalibrierdatei %s ist unlesbar (%s) – sie wird als .bad aufgehoben, es wird neu "
+                            "eingemessen", cal_path, e)
+                os.replace(cal_path, cal_path + ".bad")
+                stored = {}
+            cfg.update({k: v for k, v in stored.items() if k in CALIBRATION_KEYS})
+        if legacy:
+            backup = path + ".bak"
+            if not os.path.exists(backup):
+                shutil.copy2(path, backup)
+            cfg.save(path)
+            log.info("Kalibrierdaten aus %s nach %s verschoben (Kopie der alten Datei: %s)", path, cal_path, backup)
         return cfg
 
     def save(self, path: str) -> None:
-        d = os.path.dirname(os.path.abspath(path))
-        os.makedirs(d, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=d, suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(self.to_dict(), f, indent=2, ensure_ascii=False)
-        os.replace(tmp, path)
+        """Settings to `path`, calibration to its own file. The calibration file is only rewritten when it changed
+        and is not created for a fresh, uncalibrated install."""
+        _write_text(path, json.dumps(self.settings_dict(), indent=2, ensure_ascii=False))
+        cal_path = calibration_path(path)
+        data = self.calibration_dict()
+        text = json.dumps(data, indent=2, ensure_ascii=False)
+        try:
+            with open(cal_path, encoding="utf-8") as f:
+                if f.read() == text:
+                    return
+        except OSError:
+            if data == Config().calibration_dict():
+                return
+        _write_text(cal_path, text)
+
+
+def calibration_path(path: str) -> str:
+    """config.json → config.calibration.json"""
+    root, ext = os.path.splitext(path)
+    return f"{root}.calibration{ext or '.json'}"
+
+
+def _read_json(path: str) -> dict:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: ein JSON-Objekt wird erwartet")
+    return data
+
+
+def _write_text(path: str, text: str) -> None:
+    """Write atomically: a power cut must not leave half a file."""
+    d = os.path.dirname(os.path.abspath(path))
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 def _coerce(value, current):

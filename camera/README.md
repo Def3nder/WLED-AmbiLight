@@ -57,6 +57,130 @@ IR-Sperrfilter vor dem Objektiv.
 
 Ungeeignet ist die **Sensor Assembly** (z. B. SC2241): Ihr fehlen Platine und Kabel.
 
+## Wo AmbiCam seine Daten ablegt
+
+Zwei Dateien, beide neben dem Programm bzw. dort, wo `--config` hinzeigt:
+
+| Datei | Inhalt | Gehört nicht ins Projekt, weil … |
+|---|---|---|
+| `config.json` | alles, was du **einstellst**: WLED-Adresse, LED-Zahlen, Helligkeit, Glättung, Kamera, MQTT-Zugang | WLAN-Adressen und Passwörter drinstehen können |
+| `config.calibration.json` | alles, was das Einmessen **ermittelt**: Bildschirmecken, Schwarzwert, Weißabgleich, Kamera-Farbverstärkung und das Farbprofil mit seiner Messtabelle | sie nur für genau diese Kamera an genau dieser Stelle gelten |
+
+So bleibt die `config.json` kurz und lesbar. Die Kalibrierdatei lässt sich einzeln sichern, löschen
+(dann wird neu eingemessen) oder auf einen anderen Pi kopieren, wenn die Kamera am selben Platz hängt.
+Sie wird nur neu geschrieben, wenn sich daran etwas geändert hat, und erst angelegt, wenn eingemessen wurde.
+
+**Bestehende Dateien:** Hat eine frühere Version alles in der `config.json` abgelegt, trennt AmbiCam beim
+nächsten Start beides auf. Vorher entsteht eine Kopie `config.json.bak`, die nie überschrieben wird.
+Gibt es beide Dateien, gilt die Kalibrierdatei. Ist sie unlesbar (z. B. abgeschnitten), wird sie als
+`config.calibration.json.bad` aufgehoben, und AmbiCam startet ohne Kalibrierung. Dann einfach neu einmessen.
+
+## USB-Webcam statt Pi-Kamera (zum Testen)
+
+Mit einer USB-Webcam lässt sich das Ganze schon vor dem Kauf der Pi-Kamera ausprobieren,
+auch die Kalibrierungen. Am Pi (Raspberry Pi OS) funktioniert es mit dem vorinstallierten
+`v4l-utils`; sonst `sudo apt install v4l-utils`.
+
+```sh
+v4l2-ctl --list-devices
+cd ~/ambicam && python3 -m ambicam --config ~/ambicam/config.json --source usb
+```
+
+`--source usb` nimmt die erste USB-Kamera. Bei Bedarf: `--source usb:/dev/video0`. Im Eintrag
+`camera` der `config.json` steht der Wert dauerhaft, dann geht es ohne `--source`.
+
+Eine Webcam regelt Belichtung, Weißabgleich und Helligkeit normalerweise selbst. Das ist für
+ein Ambilight falsch: Dunkle Filmszenen würden aufgehellt, die Farben würden wandern. AmbiCam
+stellt deshalb alle Automatiken ab und setzt feste Werte:
+
+| Regler | Wert |
+|---|---|
+| Belichtung | manuell, Zeit aus „Belichtungszeit“ (Standard 1/120 s; die Kamera rechnet in Schritten von 100 µs) |
+| Weißabgleich | manuell, Farbtemperatur 4500 K (einstellbar) |
+| Verstärkung (Gain) | 64 (einstellbar) |
+| Netzfrequenz | 50 Hz, gegen Streifen unter Kunstlicht (die Kamera steht ab Werk oft auf 60 Hz) |
+| Feste Bildrate | ja (die Kamera darf die Bildrate bei wenig Licht nicht senken) |
+| Helligkeit, Kontrast, Sättigung, Schärfe, Gegenlichtausgleich | auf die Werkseinstellung der Kamera |
+| Bildformat | 1280 × 720, MJPEG, 30 Bilder/s |
+
+Welche Regler eine Kamera tatsächlich hat, fragt AmbiCam vorher ab. Fehlt einer, wird er
+übersprungen und in der Weboberfläche unter „Kamera“ gemeldet, ebenso wenn die Kamera einen
+Wert nicht genau übernimmt. Eine **Logitech C310** hat meines Wissens keinen Fokusregler
+(Fixfokus). Gesehen an echten Reglerlisten dieser Kamera: Belichtung, Weißabgleich,
+Verstärkung und Netzfrequenz lassen sich setzen.
+
+**Meldung „Corrupt JPEG data: … extraneous bytes before marker 0xd0“:** Das ist eine Warnung der
+JPEG-Bibliothek, die das MJPEG-Bild der Webcam entpackt. Im Datenstrom standen überzählige Bytes.
+Das Bild kommt meist trotzdem an, aber der Weg von der Kamera ist gestört. Der Reihe nach probieren:
+1. Kamera direkt an einen USB-Anschluss des Pi, **ohne Hub**, mit einem kurzen, guten Kabel.
+2. Netzteil prüfen: `vcgencmd get_throttled` sollte `throttled=0x0` zeigen. Bei anderen Werten reicht der Strom nicht.
+3. Weniger Daten: In `config.json` `"usb_width": 640, "usb_height": 480, "usb_fps": 15` setzen.
+4. Ohne Kompression: `"usb_format": "YUYV"`. Das ist stabil, schafft aber nicht jede Größe schnell. Die
+   Logitech C310 liefert unkomprimiert 640 × 360 und 640 × 480 mit 30 Bildern pro Sekunde, 960 × 544 mit
+   15, 1280 × 720 nur mit **7,5**. Für den Test empfohlen (16:9, 30 Bilder/s):
+   `"usb_format": "YUYV", "usb_width": 640, "usb_height": 360, "usb_fps": 30`. Liefert die Kamera
+   nicht, was verlangt ist, steht das in der Weboberfläche unter „Kamera“.
+5. Was die Kamera anbietet: `v4l2-ctl -d /dev/video0 --list-formats-ext`.
+
+Nach Änderungen an Größe, Bildrate oder Format den Dienst neu starten
+(`sudo systemctl restart ambicam@$USER`). Die Bildschirmecken müssen danach neu eingemessen werden,
+weil sie für eine bestimmte Bildgröße gelten.
+
+**Die Warnung im Terminal ausblenden:** AmbiCam filtert die Zeile „Corrupt JPEG data …“ bei einer
+USB-Kamera selbst aus der Fehlerausgabe heraus, alles andere bleibt unverändert sichtbar. Damit die
+Information nicht verloren geht, zählt AmbiCam die ausgeblendeten Warnungen: Sind es welche, steht in
+der Weboberfläche unter „Kamera“ z. B. „7 beschädigte JPEG-Bilder in der letzten Minute“. Ob der Filter auf
+deinem Pi wirkt, prüft ein Selbsttest, der die echte Warnung erzeugt:
+
+```sh
+cd ~/ambicam && python3 -m ambicam.stderrfilter
+```
+
+Er meldet „Filter funktioniert“ oder „Filter wirkt NICHT“. Im zweiten Fall startest du von Hand mit
+`2>/dev/null` (Fehlermeldungen insgesamt ausblenden) oder lebst mit der Zeile. Unter Windows wirkt der
+Filter nicht, dort schreibt OpenCV die Warnung an ihm vorbei; das betrifft nur Tests am PC.
+
+Grenzen im Vergleich zur Pi-Kamera:
+- **Bildwinkel:** Eine Webcam sieht meist weiter (C310: etwa 60° diagonal laut Hersteller). Der TV
+  ist bei 4 m Abstand etwa 30 % der Bildbreite breit: ca. 390 Pixel bei 1280, ca. 195 Pixel bei 640
+  Pixel Bildbreite. Für Ecken-Erkennung und Farbmessung reicht das, für feine Stufen weniger.
+- **Verzögerung:** Webcams puffern und komprimieren, etwa 50–150 ms. Bei weich überblendeten
+  Farben ist das kaum zu merken.
+- **Kein Ein-Knopf-Weißabgleich der Kamera:** Der Knopf „Kamera-Weißabgleich“ fehlt bei
+  Webcams. Die Farbtemperatur stellst du von Hand ein; das Farbprofil gleicht den Rest aus.
+- **Bildgröße:** Gespeicherte Bildschirmecken gelten für die Bildgröße, mit der sie gesetzt
+  wurden. Nach dem Umstecken auf eine andere Kamera einmal neu einmessen.
+- **Windows:** Dort kann AmbiCam die Regler nicht setzen (`v4l2-ctl` gibt es nur unter Linux).
+  Die Kamera läuft mit ihrer Automatik, die Weboberfläche weist darauf hin.
+
+## Das Kamerabild ruckelt
+
+Zwei verschiedene Dinge können ruckeln, und sie haben nichts miteinander zu tun:
+
+1. **Die Vorschau in der Weboberfläche.** Früher war sie ein Standbild, das nur alle 0,7 Sekunden neu geladen
+   wurde (etwa 1,3 Bilder pro Sekunde). Das sieht immer wie eine Diaschau aus, ganz gleich, was die Kamera
+   liefert; ein Wechsel zwischen YUYV und MJPG ändert daran nichts. Jetzt ist es ein echter **Live-Stream**
+   mit bis zu 12 Bildern pro Sekunde, im Browser gemessen: etwa 11 Bilder pro Sekunde statt 1,3. Wer es
+   anders möchte, ruft `/stream.mjpg?fps=25&width=1280` direkt auf (höchstens 25 Bilder pro Sekunde).
+2. **Die Kamera selbst.** Sie liefert die Bilder, aus denen die LED-Farben entstehen. Ob sie gleichmäßig
+   liefert, zeigt die Kopfzeile der Weboberfläche: Dort steht die tatsächliche Bildrate. Fährst du mit der Maus
+   darüber, steht dort auch der übliche Abstand zwischen zwei Bildern, die **längste Pause** und die Zahl der
+   **Aussetzer** (Pausen von mehr als dem 2,5-fachen des üblichen Abstands) in den letzten 5 Sekunden.
+   Macht die Kamera eine Pause von 200 ms oder mehr, färbt sich das Feld rot und zeigt „Kamera ruckelt“.
+
+Was man tun kann, wenn die **Kamera** ruckelt (rotes Feld):
+- **Direkt am Pi, ohne Hub, mit kurzem Kabel.** Eine gestörte USB-Verbindung zeigt sich als Pausen.
+- **Belichtung im Blick behalten.** Eine Belichtungszeit, die länger ist als ein Kamerabild (bei 30 Bildern
+  pro Sekunde länger als 1/30 s), senkt die Bildrate. Bei schwachem Licht kürzer belichten und dafür die
+  Verstärkung erhöhen.
+- **Weniger Daten:** `"usb_width": 640, "usb_height": 360` in der `config.json`. Danach neu einmessen.
+- **Pi-Last prüfen:** `top` zeigt, ob etwas anderes den Prozessor belegt. AmbiCam selbst braucht je Bild etwa
+  ein bis wenige Millisekunden (Anzeige „Verarbeitung“ im Tooltip).
+
+Steht dort dagegen eine gleichmäßige Bildrate (z. B. 30 Bilder/s, keine Aussetzer), aber die Vorschau wirkt
+trotzdem zäh, liegt es am Netzwerk zwischen Pi und Browser (WLAN). Dann hilft die Vorschau mit
+`/stream.mjpg?fps=8&width=640`.
+
 ## WLED vorbereiten
 
 - **LED-Anzahl:** Unter *Config → LED Preferences* die Zahl auf 200 stellen.
@@ -93,6 +217,36 @@ Ungeeignet ist die **Sensor Assembly** (z. B. SC2241): Ihr fehlen Platine und Ka
    sudo cp ~/ambicam/deploy/ambicam@.service /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now ambicam@$USER
    ```
+
+## Kamera über Kopf oder spiegelverkehrt
+
+Hängt die Kamera auf dem Kopf, genügt ein Klick auf **„Kamera hängt kopfüber“** unter
+„Bildausrichtung“. Das setzt **beide** Haken, „Vertikal spiegeln“ und „Horizontal spiegeln“.
+Beides ist nötig: Eine Drehung um 180° ist eine Spiegelung an beiden Achsen. Nur vertikal
+gespiegelt wäre das Bild links und rechts vertauscht, und die LEDs der Seiten säßen
+auf der falschen Seite. Für eine Kamera, die nur spiegelverkehrt liefert, genügt ein einzelner Haken.
+
+- **Ecken:** Beim Umschalten dreht AmbiCam die gespeicherten Ecken selbst mit. Neu einmessen
+  musst du nur, wenn du die Kamera dabei auch bewegt hast.
+- **Alle Kameras:** Die Spiegelung geschieht in der Software, sie wirkt bei Pi-Kamera und USB-Webcam
+  gleich. Die Haken stehen in `config.json` (nicht in der Kalibrierdatei).
+- **Prüfen:** Das Kamerabild in der Weboberfläche muss danach aufrecht stehen.
+  „LED-Seiten prüfen“ zeigt, ob oben, rechts, unten und links stimmen.
+
+## Weißabgleich der Pi-Kamera
+
+Eine Einstellung „Farbtemperatur in Kelvin“ gibt es bei der Pi-Kamera nicht, und das ist normal.
+Im manuellen Weißabgleich von libcamera legt man nur zwei **Verstärkungen** fest: Rot und Blau
+(Grün bleibt bei 1). Die Farbtemperatur kennt die Kamera nur als Schätzung, die sie aus diesen
+Verstärkungen und ihrer Farbabstimmung ableitet. Man kann sie lesen, aber nicht setzen.
+
+- **Felder:** Unter „Kamera“ stehen jetzt „Weißabgleich: Rot-Verstärkung“ und „Blau-Verstärkung“.
+  Eine zu hohe Rot-Verstärkung macht das Bild wärmer (rötlicher), eine zu hohe Blau-Verstärkung kälter.
+- **Einfacher:** Der Knopf **„Kamera-Weißabgleich“** (TV zeigt Weiß) misst beide Werte und
+  trägt sie ein. Die Meldung nennt danach die geschätzte Farbtemperatur in Kelvin, nur zur
+  Information.
+- **Feinarbeit:** Was dann an Farbstich bleibt, gleichen Weißabgleich in der Software und das
+  Farbprofil aus. Bei der USB-Webcam dagegen gibt es einen echten Kelvin-Regler.
 
 ## Einmessen
 
@@ -179,18 +333,99 @@ Voraussetzungen und Hinweise:
   wie die LED-Streifen sie wiedergeben.
 - Der Knopf hängt auch in Home Assistant („Farben automatisch kalibrieren“).
 
-### Ecken automatisch erkennen (ohne adb)
+### Belichtung und Verstärkung optimieren (Knopf)
 
-**„Ecken automatisch erkennen“** findet den Bildschirm auf zwei Wegen:
+**„Belichtung & Verstärkung optimieren (per adb)“** sucht die Einstellungen, bei denen die Kamera ihren
+Bereich am besten nutzt. Das passiert nur auf Knopfdruck, nie von selbst, und die Vorgabewerte bleiben
+unverändert. Voraussetzung: Bildschirmecken gesetzt und TV-Adresse für adb eingetragen. Dauer: etwa eine Minute.
+
+Was der Pi dabei tut:
+1. Er zeigt Schwarz und Weiß und sucht zuerst die **Belichtungszeit**: Das Weiß soll auf einen Zielwert
+   kommen, ohne dass ein Farbkanal in die Sättigung läuft. Längere Belichtung ist besser als mehr
+   Verstärkung (weniger Rauschen). Unterhalb von 1/120 s sind alle Zeiten erlaubt, darüber nur ganze
+   Vielfache (gegen Streifen), und nie länger als ein Kamerabild.
+2. Reicht die Belichtung allein nicht (der TV ist für die Kamera zu dunkel, oder die Stufen über 1/120 s
+   sind zu grob), erhöht er die **Verstärkung**, bis der Zielwert erreicht ist.
+3. Er probiert **drei Zielwerte** für Weiß (190, 210, 230 von 255). Bei jedem zeigt er die sechs
+   **Pastelltöne** und misst das **Pastell-Verhältnis**: wie weit die Farbkanäle der Pastelle in der Kamera
+   auseinanderliegen, geteilt durch das, was der TV gesendet hat. 1,0 ist ideal, unter etwa 0,75 sieht die
+   Kamera Pastelle blass.
+4. Gewinner ist der **niedrigste** Zielwert, dessen Pastell-Verhältnis höchstens 0,03 hinter dem besten
+   liegt. Ein niedrigeres Weiß lässt mehr Platz für HDR-Spitzlichter. Die Kamera-Einstellungen werden
+   gesetzt, und alle drei Kandidaten stehen mit Belichtung, Verstärkung und Verhältnis in der Tabelle.
+   **„Vorherige Werte wiederherstellen“** macht alles rückgängig.
+
+Zu den Pastelltönen muss man ehrlich sein: Belichtung und Verstärkung bestimmen nur, wie viel Spielraum
+die Kamera hat und ob etwas überstrahlt. Wie blass die Kamera Pastelle *sieht*, hängt vor allem von
+ihrer eigenen Farbverarbeitung, vom Raumlicht (Spiegelungen) und von den Bildeinstellungen des TV ab.
+Die Auswahl der Zielwerte nimmt deshalb nur mit, was sich durch die Einstellung beeinflussen lässt, und
+meldet das Pastell-Verhältnis, damit man sieht, wo man steht. Die gezielte Korrektur der Pastelltöne ist
+Sache des Farbprofils („Farben automatisch kalibrieren“, Pastelle zählen dort 1,5-fach). **Nach dem
+Optimieren das Farbprofil neu erstellen:** Das alte passt nicht mehr genau, die Anzeige weist darauf hin.
+
+**„Pastelltöne prüfen (per adb)“** misst nur: Es zeigt die sechs Pastelle und meldet das Verhältnis
+mit einer Einschätzung. Es ändert keine Einstellung. Ist das Bild überstrahlt, sagt es das (dann
+sagt das Verhältnis nichts aus).
+
+Meldet die Optimierung, dass das Bild selbst bei kürzester Belichtung und kleinster Verstärkung
+überstrahlt ist, ist der TV für die Kamera zu hell: Helligkeit des TV für die Kalibrierung senken oder
+einen Graufilter vor das Objektiv setzen.
+
+### Farben am TV ansehen (Klick auf eine Zeile)
+
+In der Tabelle des Farbprofils und in der Pastell-Tabelle zeigt ein **Klick auf eine Zeile** die Farbe am TV
+(per adb, mit der eingetragenen TV-Adresse; der TV wird bei Bedarf eingeschaltet). So lässt sich ein
+Pastellton oder Hautton mit bloßem Auge neben die LEDs halten. Die Farbe bleibt stehen, bis du eine
+andere anklickst. **„Testfarbe am TV beenden“** zeigt wieder den Startbildschirm. Die Verbindung wird fünf
+Minuten lang wiederverwendet, damit das Durchklicken flott geht.
+
+### Ecken automatisch erkennen
+
+**„Ecken automatisch erkennen“** findet den Bildschirm auf zwei Wegen, je nachdem, ob unter
+„Ein-Knopf-Einmessen“ eine **TV-Adresse** (adb) eingetragen ist.
+
+**Mit TV-Adresse (empfohlen, am zuverlässigsten):** Der Pi lässt den TV **100 % Weiß** zeigen
+und belichtet die Kamera **kurz** (Standard 500 µs = 1/2000 s). Der Raum wird dabei fast schwarz,
+nur das Panel leuchtet. Die helle 16:9-Fläche ist der Bildschirm, unabhängig von Raumlicht, Wandfarbe
+und Möbeln. Damit nichts Falsches durchgeht, muss die Fläche
+
+- ungefähr 16:9 sein und rechte Winkel haben,
+- sich um mindestens 40 Graustufen von ihrer Umgebung abheben,
+- selbst deutlich hell sein (mindestens 60 von 255).
+
+Zeigt sich der Bildschirm so nicht klar, probiert AmbiCam nacheinander längere Zeiten
+(¼×, 1×, 4× und 16× des Werts „Kürzeste Belichtung für TV zeigt Weiß“, höchstens etwa das
+Vierfache der normalen Belichtung) und nimmt die **kürzeste, die funktioniert**: Das hat am wenigsten
+Raumlicht und am wenigsten Überstrahlung am Rand. Danach ist die Belichtung wieder wie vorher, der TV
+geht zurück auf den Startbildschirm (und in den Standby, wenn er vorher aus war), und die LEDs behalten
+währenddessen ihre Farben. Die Meldung nennt die benutzte Zeit: „TV zeigt Weiß, kurze Belichtung 1/2000 s“.
+Zeigt sich nach ein paar Wochen, dass 1/2000 s bei deinem Panel zu dunkel oder zu hell ist, stell den
+Wert unter „Kamera“ um.
+
+Klappt das nicht (adb nicht erreichbar, App auf dem TV fehlt, Fläche nicht gefunden), sucht AmbiCam
+wie ohne TV-Adresse weiter, und die Meldung sagt, warum das Testbild nicht geholfen hat.
+
+**Ohne TV-Adresse:**
 - **TV ausgeschaltet, Raum hell:** Der TV ist die schwarze 16:9-Fläche vor der hellen
   Wand. Lautsprecher, Bilderrahmen, Fenster und Möbel fallen durch die Prüfung auf
   Seitenverhältnis und rechte Winkel.
-- **TV zeigt das weiße Testbild:** Das klappt auch abends im dunklen Raum.
+- **TV zeigt das weiße Testbild** (von Hand gestartet): Das klappt auch abends im dunklen Raum.
+
+**Belichtungsfaktor (nur für den Weg ohne weißes Testbild):** Die Belichtung ist für einen hellen HDR-TV kurz eingestellt. Ist der TV aus und der
+Raum dämmrig, sieht die Kamera dann auch die Wand fast schwarz, und der TV hebt sich nicht ab. Deshalb
+versucht die Erkennung es zuerst mit der normalen Belichtung. Findet sie nichts, **verlängert sie die
+Belichtung vorübergehend** um den Faktor „Belichtungsfaktor für die Ecken-Erkennung“ (Standard 16, höchstens
+auf 1/4 s), erkennt noch einmal und stellt die Belichtung danach wieder zurück. Die Meldung sagt dann
+„TV aus, mit verlängerter Belichtung“. Solange das läuft (etwa 2–3 Sekunden), halten die LEDs ihre
+letzten Farben. Mit Faktor 1 wird nie verlängert. Der Faktor gilt nur für die Ecken-Erkennung, nicht für
+das Einmessen und nicht für den Normalbetrieb. Die Pi-Kamera dehnt dafür die Bilddauer, die USB-Kamera
+darf kurz langsamer werden (dynamische Bildrate), sonst begrenzen beide die Belichtung auf ein Bild.
 
 ### Warnung „Kamera verschoben“
 
 Alle 30 Sekunden prüft AmbiCam, ob der TV noch dort ist, wo die gespeicherten Ecken
-liegen. Das geht, solange der TV aus und der Raum hell ist. Weichen die Ecken zweimal
+liegen. Das geht, solange der TV aus und der Raum hell ist (mit der normalen Belichtung; die
+verlängerte gibt es hier absichtlich nicht, damit die Kamera nicht alle 30 Sekunden umgestellt wird). Weichen die Ecken zweimal
 hintereinander um mehr als 2 % der TV-Breite ab, erscheinen „Kamera verschoben?“ in der
 Weboberfläche und „Kamera verschoben“ in Home Assistant. Dann einfach neu einmessen.
 Abschalten lässt sich die Prüfung unter **Ein-Knopf-Einmessen und Überwachung**.
@@ -207,9 +442,19 @@ Kamera“**, mit ◀ ▶ blättern. Per adb geht es auch:
 2. **Bildschirmecken:** **„Ecken automatisch erkennen“**, oder die vier Ecken anklicken,
    auf **„Zoom auf Bildschirm“** gehen, die Punkte genau auf die Ecken ziehen und
    **„Ecken übernehmen“** drücken.
-3. **Belichtung:** Bei weißem Bild die Verstärkung so wählen, dass das entzerrte Bild
-   hell, aber nicht überstrahlt ist. Die Belichtungszeit bleibt bei 8333 µs (1/120 s).
-   Das passt zur Bildfrequenz des TV und vermeidet Streifen.
+3. **Belichtung:** Bei weißem Testbild soll das entzerrte Bild hell, aber nicht überstrahlt sein.
+   Als Richtwert gilt Weiß bei **180–220 von 255**. Das lässt Platz für echte Spitzlichter, die ein
+   HDR-TV deutlich heller zeigt als das weiße SDR-Testbild.
+   - **Zu hell** (weiße Flächen ohne Zeichnung, typisch bei hellen HDR-TVs): zuerst die **Verstärkung**
+     auf das Minimum, dann in „Belichtungszeit“ eine **kürzere Stufe** wählen (1/250, 1/500, 1/1000, 1/2000 s).
+   - **Zu dunkel:** zuerst eine längere Stufe (1/60, 1/40, 1/30 s), dann mehr Verstärkung.
+   - **Vorsicht bei Zeiten unter 1/120 s:** 1/120 s ist genau ein Bildwechsel des 120-Hz-Panels und
+     vermeidet Streifen. Kürzere Zeiten sehen nur einen Teil davon. Ist die Hintergrundbeleuchtung des TV
+     gepulst, kann das Kamerabild flackern oder Streifen zeigen. Bleibt es in der Weboberfläche ruhig,
+     ist alles gut; sonst die nächstlängere Stufe nehmen und die Helligkeit des TV für die Kalibrierung
+     senken. Ein Graufilter vor dem Objektiv wäre die Alternative.
+   - Die Belichtungszeit darf nie länger sein als ein Kamerabild (60 Bilder/s: höchstens 1/60 s,
+     30 Bilder/s: höchstens 1/30 s). Solche Stufen sind ausgegraut.
 4. **Weißabgleich:** Bei weißem Bild zuerst **„Kamera-Weißabgleich“**, dann
    **„Weißabgleich messen“**.
 5. **Schwarzwert:** Den TV **Schwarz** zeigen lassen und **„Schwarzwert messen“** drücken.
@@ -249,6 +494,24 @@ Für alle Verfahren gilt:
 Liefert die Kamera 2 s lang keine Farben, hört AmbiCam auf zu senden, und WLED kehrt
 zu seinem eigenen Effekt zurück.
 
+## Weichzeichnung über die LEDs
+
+Die Glättung macht die Farben **zeitlich** weich. Die **Weichzeichnung** macht sie **räumlich** weich:
+Jede LED wird mit ihren Nachbarn entlang des Streifens gemischt (Gauß-Weichzeichner). Ein harter
+Übergang zwischen einem hellen und einem dunklen Bildrand wird so zu einem sanften Verlauf, und das Licht
+an der Wand wirkt gleichmäßiger, auch wenn die Kamera die einzelnen Zonen etwas unruhig sieht.
+
+- **Einstellung:** „Weichzeichnung über die LEDs“ in der Weboberfläche (unter „Farben“) oder der Regler
+  **„Weichzeichnung“** in Home Assistant (unter „Steuerung“). Der Wert ist die Breite in LEDs, 0 = aus (Standard),
+  höchstens 20, in Schritten von 0,2 (100 Stufen). Bei etwa 200 LEDs um einen 55-Zoll-TV sind 2 bis 4 ein guter Anfang.
+- **Helligkeit bleibt:** Die Farben werden verteilt, nicht gedämpft. Ein einfarbiger Streifen sieht mit
+  und ohne Weichzeichnung gleich aus, und die Enden des Streifens werden nicht dunkler.
+- **Der Streifen ist kein Ring:** Anfang und Ende des Streifens (meist unten in der Mitte) werden nicht
+  miteinander vermischt. An den Ecken des TV läuft die Mischung dagegen um die Ecke, weil dort
+  die LEDs aufeinanderfolgen.
+- **Reihenfolge:** Erst Farbkorrektur und Weichzeichnung, danach die zeitliche Glättung. Beides lässt sich
+  unabhängig voneinander einstellen und kombinieren.
+
 ## Home Assistant
 
 AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
@@ -259,9 +522,9 @@ AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
    Dazu Broker-Adresse, Port (1883, mit TLS meist 8883), Benutzer und Passwort eintragen
    und speichern. Oben erscheint „Home Assistant verbunden“.
 3. In Home Assistant taucht das Gerät **AmbiCam** auf, mit:
-   - **Ambilight** (an/aus) und **Helligkeit** (0–100 %)
-   - **Glättung** (Verfahren) und **Glättungszeit**
-   - **Sättigung** und **Filmbalken erkennen** (unter Konfiguration)
+   - unter **Steuerung**: **Ambilight** (an/aus), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
+     **Glättungszeit**, **Weichzeichnung**, **Sättigung** und **Filmbalken erkennen**
+     (die letzten drei standen früher unter „Konfiguration“)
    - **LED-Seiten prüfen** und **Automatisch einmessen** (Knöpfe)
    - **Diagnose:** Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, „WLED erreichbar“,
      „Kamera verschoben“ und „Letzter Fehler“
@@ -322,6 +585,7 @@ python -m unittest discover -s tests
 |---|---|
 | `ambicam/layout.py` | LED-Kette um den TV, Zuordnung LED → Randzone |
 | `ambicam/geometry.py` | Entzerrung über die vier Ecken; Erkennung des Bildschirms (TV aus, weiß, Differenzbild) |
+| `ambicam/exposure.py` | Optimierung von Belichtung und Verstärkung, Pastell-Auswertung |
 | `ambicam/calibration.py` | Ein-Knopf-Einmessen und Farbkalibrierung: TV-Steuerung per adb, Messung, Selbsttest |
 | `ambicam/colorprofile.py` | Referenzfarben, Anpassung (Kennlinien + Farbmatrix), Fehlermessung mit Auslassen je einer Farbe |
 | `ambicam/colors.py` | Zonenmittel, Schwarzwert, Weißabgleich, Sättigung |
@@ -329,15 +593,23 @@ python -m unittest discover -s tests
 | `ambicam/homeassistant.py` | Home Assistant per MQTT Discovery |
 | `ambicam/letterbox.py` | Erkennung von Filmbalken (21:9), damit die LEDs dem sichtbaren Bild folgen |
 | `ambicam/wled.py` | WLED-Echtzeitpakete (DRGB/DNRGB) und Abfrage von `/json/info` |
-| `ambicam/sources.py` | Pi-Kamera (feste Belichtung, Weißabgleich, Fokus), USB/Video, Simulation |
+| `ambicam/sources.py` | Pi-Kamera (feste Belichtung, Weißabgleich, Fokus), Video, Simulation |
+| `ambicam/usbcam.py` | USB-Webcam mit festen Reglern über `v4l2-ctl` |
+| `ambicam/stderrfilter.py` | blendet die JPEG-Warnung der Webcam aus der Fehlerausgabe aus und zählt sie |
 | `ambicam/pipeline.py` | Kamera-Schleife (Zielfarben) und Ausgabetakt (Glättung → WLED) |
 | `ambicam/web.py`, `static/index.html` | Weboberfläche |
 
 ## Stand
 
 - **Am PC getestet:**
-  - 78 automatische Tests, darunter ein Durchlauf von der simulierten Kamera bis zum
+  - 98 automatische Tests, darunter ein Durchlauf von der simulierten Kamera bis zum
     UDP-Paket.
+  - USB-Webcam: gegen die echte Reglerliste einer Logitech C310 (aus `v4l2-ctl --list-ctrls`
+    am Pi) mit einem Ersatz für die Kamera, der sich wie das Gerät verhält: Regler sind „inactive“,
+    solange die Automatik an ist, außerhalb des Bereichs liegende Werte werden abgelehnt. Geprüft
+    sind die Reihenfolge (Automatik aus, dann Werte), Einrasten auf die Schritte der Kamera und
+    Begrenzen auf ihren Bereich, fehlende Regler, Auslesen zur Kontrolle sowie das Öffnen mit
+    MJPEG, 720p und kurzer Warteschlange.
   - Farbkalibrierung: Im Simulator mit einer Kamera, die Farben mischt und Mitteltöne
     staucht, sinkt der mittlere Farbfehler von ΔE 7,1 auf 0,7, bei Hauttönen von 6,9 auf
     0,6. Das wurde auch an fünf Farben geprüft, die nicht in der Kalibrierung vorkamen.
@@ -365,5 +637,7 @@ python -m unittest discover -s tests
     (die TV-App mit den einfarbigen Referenzfarben ist gebaut und installiert, aber die
     Farben habe ich auf dem Bildschirm noch nicht angesehen)
   - wie groß der Gewinn bei einer echten Pi-Kamera wird
+  - die USB-Webcam am echten Pi: ob die C310 die gesetzten Werte wirklich übernimmt, zeigen die
+    Hinweise unter „Kamera“ in der Weboberfläche
 
   Das geht erst mit der Hardware.

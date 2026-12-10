@@ -210,6 +210,17 @@ class HomeAssistantTest(unittest.TestCase):
         self.assertEqual("ON", self.broker.retained["ambicam/state/enabled"])
         self.assertEqual("80", self.broker.retained["ambicam/state/brightness"])
 
+    def test_everything_you_change_while_watching_is_under_controls(self):
+        """Home Assistant shows entities without a category under "Controls"; only setup items go to "Configuration"."""
+        def category(comp, obj):
+            return json.loads(self.broker.retained[f"homeassistant/{comp}/ambicam/{obj}/config"]).get("entity_category")
+
+        for comp, obj in [("switch", "enabled"), ("number", "brightness"), ("select", "smoothing_mode"),
+                          ("number", "smoothing_time"), ("number", "saturation"), ("switch", "letterbox")]:
+            self.assertIsNone(category(comp, obj), f"{obj} must not be hidden under Configuration")
+        self.assertEqual("config", category("button", "calibrate"))
+        self.assertEqual("diagnostic", category("sensor", "fps"))
+
     def test_commands_change_settings_and_echo_state(self):
         self.broker.inject("ambicam/set/enabled", "OFF")
         self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/enabled") == "OFF"))

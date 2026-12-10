@@ -14,3 +14,6 @@ graft/.cache/
 # Python / AmbiCam: lokale Einstellung kann WLAN-Adressen und Token enthalten
 __pycache__/
 camera/config.json
+camera/*.calibration.json
+camera/*.calibration.json.bad
+camera/config.json.bak

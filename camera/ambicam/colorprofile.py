@@ -94,7 +94,13 @@ class ColorProfile:
 
     @classmethod
     def from_dict(cls, d: dict) -> "ColorProfile":
-        return cls(np.array(d["xs"]), np.array(d["ys"]), np.array(d["matrix"]))
+        """Raises ValueError for a profile that cannot be applied (wrong shapes, too few points, not finite)."""
+        xs, ys, matrix = (np.asarray(d[k], dtype=np.float64) for k in ("xs", "ys", "matrix"))
+        if xs.ndim != 2 or xs.shape[0] != 3 or xs.shape[1] < 2 or xs.shape != ys.shape or matrix.shape != (3, 3):
+            raise ValueError("Farbprofil hat die falsche Form")
+        if not (np.isfinite(xs).all() and np.isfinite(ys).all() and np.isfinite(matrix).all()):
+            raise ValueError("Farbprofil enthält ungültige Zahlen")
+        return cls(xs, ys, matrix)
 
 
 def _fit(sent: np.ndarray, meas: np.ndarray, weights: np.ndarray, exclude: int | None = None) -> ColorProfile:
@@ -130,7 +136,7 @@ def build_profile(measured, patches: tuple[Patch, ...] = PATCHES) -> tuple[Color
         raise ValueError("Zu wenig Unterschied zwischen Schwarz und Weiß – Belichtung oder Verstärkung erhöhen")
     warnings: list[str] = []
     if float(white.max()) > 250.0:
-        warnings.append("Weiß ist überbelichtet – Verstärkung senken und erneut kalibrieren")
+        warnings.append("Weiß ist überbelichtet – Verstärkung auf das Minimum und/oder eine kürzere Belichtungszeit wählen, dann erneut kalibrieren")
 
     before = np.clip((meas - black) * (255.0 / np.maximum(white - black, 1.0)), 0, 255)
     profile = _fit(sent, meas, weights)

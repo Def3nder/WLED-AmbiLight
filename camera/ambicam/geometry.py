@@ -42,6 +42,36 @@ def detect_screen(frame: np.ndarray, min_area_fraction: float = 0.01) -> np.ndar
     return refine_corners(gray, quads[0][1]) if quads else None
 
 
+def detect_white_screen(frame: np.ndarray, min_contrast: float = 40.0,
+                        min_level: float = 60.0) -> tuple[np.ndarray, float, float] | None:
+    """The screen while the TV shows 100 % white and the camera exposes short: a bright 16:9 area on dark.
+
+    At a short exposure the room is nearly black and only the lit panel remains, so the bright area is the
+    screen. Besides the shape it must stand out from its surroundings (`min_contrast` gray levels) and be
+    clearly lit itself (`min_level`), otherwise a dark frame's noise could pass for a screen.
+    Returns (corners, mean inside, mean around it) or None.
+    """
+    gray = _gray(frame)
+    _, mask = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    quads = _plausible_quads(mask, 0.003, largest_only=True)
+    if not quads:
+        return None
+    quad = quads[0][1]
+    inner = np.zeros(gray.shape, np.uint8)
+    cv2.fillPoly(inner, [quad.astype(np.int32)], 255)
+    width = float(np.linalg.norm(quad[1] - quad[0]))
+    k = max(3, int(width * 0.03))
+    core = cv2.erode(inner, np.ones((k, k), np.uint8))                    # without the blurred rim
+    ring = cv2.dilate(inner, np.ones((4 * k + 1, 4 * k + 1), np.uint8))
+    ring = cv2.subtract(ring, cv2.dilate(inner, np.ones((2 * k + 1, 2 * k + 1), np.uint8)))  # a band around the screen
+    if not core.any() or not ring.any():
+        return None
+    inside, around = float(gray[core > 0].mean()), float(gray[ring > 0].mean())
+    if inside < min_level or inside - around < min_contrast:
+        return None
+    return refine_corners(gray, quad), inside, around
+
+
 def detect_dark_candidates(frame: np.ndarray, min_area_fraction: float = 0.003) -> list[np.ndarray]:
     """All plausible dark 16:9 quadrilaterals, largest first: a switched-off TV in front of a lighter wall.
 

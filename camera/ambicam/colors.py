@@ -67,6 +67,39 @@ class ColorPipeline:
         return x
 
 
+BLUR_LEVELS = 20        # 1..20 are blur strengths, 0 = off
+BLUR_MIN_SIGMA = 0.4    # level 1, in LEDs
+BLUR_MAX_SIGMA = 20.0   # level 20
+
+
+def blur_sigma(level) -> float:
+    """Width of the blur in LEDs for a level 0..20. Logarithmic: every level is about 23 % wider than the one before.
+
+    A linear scale puts almost all the visible change into the first few steps (the difference between 1 and 2 LEDs
+    is large, between 15 and 16 hardly noticeable); equal ratios feel like equal steps.
+    """
+    level = max(0, min(int(round(float(level))), BLUR_LEVELS))
+    if level == 0:
+        return 0.0
+    return BLUR_MIN_SIGMA * (BLUR_MAX_SIGMA / BLUR_MIN_SIGMA) ** ((level - 1) / (BLUR_LEVELS - 1))
+
+
+def blur_along_strip(colors: np.ndarray, sigma: float) -> np.ndarray:
+    """Soften the colors along the LED strip: every LED is mixed with its neighbours (Gaussian, `sigma` in LEDs).
+
+    The strip is not treated as a closed ring (its ends usually do not touch), and the ends keep their own
+    color instead of fading to dark. Brightness is preserved: a uniform strip stays exactly as it is.
+    """
+    if sigma <= 0 or len(colors) < 2:
+        return colors
+    sigma = min(float(sigma), 50.0)
+    radius = max(1, int(np.ceil(3.0 * sigma)))
+    kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
+    kernel /= kernel.sum()
+    padded = np.pad(np.asarray(colors, dtype=np.float64), ((radius, radius), (0, 0)), mode="edge")
+    return np.stack([np.convolve(padded[:, c], kernel, mode="valid") for c in range(3)], axis=1)
+
+
 def white_gains(measured_rgb, black_rgb, target: float = 250.0) -> list[float]:
     """Gains that map the measured white screen (minus black level) to neutral `target`."""
     m = np.maximum(np.asarray(measured_rgb, dtype=np.float64) - np.asarray(black_rgb, dtype=np.float64), 1.0)

@@ -46,6 +46,7 @@ def main(argv=None) -> None:
         signal.signal(sig, lambda *_: done.set())
     done.wait()
     server.shutdown()
+    server.server_close()
     bridge.stop()
     app.stop()
     app.join(timeout=3)

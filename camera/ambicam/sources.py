@@ -14,6 +14,13 @@ class FrameSource:
     """read() returns the next BGR frame (blocking up to one frame period) or None."""
 
     supports_controls = False
+    kind = "other"  # "pi", "usb" or "other": decides which camera settings the web UI shows
+    notes: list[str] = []  # what the camera could not be set to (shown in the web UI)
+    gain_key: str | None = None  # name of the gain setting in the config, if the camera has one
+
+    def gain_range(self) -> tuple[float, float] | None:
+        """(lowest, highest) gain the camera accepts; None if it has no gain setting."""
+        return None
 
     def read(self) -> np.ndarray | None:
         raise NotImplementedError
@@ -29,6 +36,16 @@ class PiCameraSource(FrameSource):
     """Raspberry Pi camera via picamera2 with fixed exposure, gain, white balance and focus."""
 
     supports_controls = True
+    kind = "pi"
+    gain_key = "analogue_gain"
+    last_colour_temperature: int | None = None  # in Kelvin, after the last one-shot white balance
+
+    def gain_range(self) -> tuple[float, float]:
+        try:
+            lo, hi, _default = self.cam.camera_controls["AnalogueGain"]
+            return float(lo), float(hi)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return 1.0, 16.0
 
     def __init__(self, cfg: Config) -> None:
         try:
@@ -61,6 +78,8 @@ class PiCameraSource(FrameSource):
             "ExposureTime": int(cfg.exposure_us),
             "AnalogueGain": float(cfg.analogue_gain),
             "ColourGains": (float(cfg.colour_gains[0]), float(cfg.colour_gains[1])),
+            # an exposure longer than a frame stretches the frame (the frame rate drops while it lasts)
+            "FrameDurationLimits": (max(int(1_000_000 / max(1, cfg.fps)), int(cfg.exposure_us)),) * 2,
         }
         try:
             from libcamera import controls as lc
@@ -76,7 +95,10 @@ class PiCameraSource(FrameSource):
         """Let the camera's AWB settle once (TV shows white) and keep the result fixed."""
         self.cam.set_controls({"AwbEnable": True})
         time.sleep(seconds)
-        gains = self.cam.capture_metadata().get("ColourGains", (1.8, 1.6))
+        meta = self.cam.capture_metadata()
+        gains = meta.get("ColourGains", (1.8, 1.6))
+        temperature = meta.get("ColourTemperature")  # what the camera estimated; it can only be read, not set
+        self.last_colour_temperature = int(temperature) if temperature else None
         self.cam.set_controls({"AwbEnable": False, "ColourGains": gains})
         return [float(gains[0]), float(gains[1])]
 
@@ -263,10 +285,15 @@ class SimulatedRoom(FrameSource):
 
 
 def open_source(spec: str, cfg: Config) -> FrameSource:
-    """spec: 'picamera', a camera index ('0'), a video path, 'image:<path>', 'sim[:<image>]'
+    """spec: 'picamera', 'usb' or 'usb:/dev/video0' (webcam with fixed settings), a camera index ('0'),
+    a video path, 'image:<path>', 'sim[:<image>]'
     or 'simday' (daylight room with dark furniture, TV switched off)."""
     if spec == "picamera":
         return PiCameraSource(cfg)
+    if spec == "usb" or spec.startswith("usb:"):
+        from .usbcam import UsbCameraSource  # imported late: usbcam itself imports this module
+
+        return UsbCameraSource(cfg, spec[4:] or None)
     if spec == "simday":
         room = SimulatedRoom(fps=min(cfg.fps, 30), wall=160, distractors=True)
         room.set_content(None, screen_on=False)

@@ -3,6 +3,9 @@ Output thread: smoothing at a fixed rate → brightness/flicker protection → W
 
 from __future__ import annotations
 
+import collections
+import contextlib
+import dataclasses
 import logging
 import threading
 import time
@@ -11,10 +14,10 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from . import geometry
+from . import calibration, geometry
 from .colorprofile import ColorProfile
-from .colors import ColorPipeline, white_gains, zone_means
-from .config import CAMERA_KEYS, Config
+from .colors import ColorPipeline, blur_along_strip, blur_sigma, white_gains, zone_means
+from .config import CAMERA_KEYS, FLIP_KEYS, Config
 from .letterbox import LetterboxDetector
 from .smoothing import OutputStage, Smoother
 from .sources import FrameSource
@@ -24,6 +27,7 @@ log = logging.getLogger("ambicam")
 
 TARGET_TIMEOUT = 2.0  # s without camera colors: stop sending, WLED falls back to its own effect
 KEEPALIVE = 1.0  # s between packets once the colors have settled
+MAX_BOOSTED_EXPOSURE_US = 250_000  # the longest exposure used for corner detection
 DRIFT_INTERVAL = 30.0  # s between checks whether the camera has moved
 DRIFT_SCREEN_DARK = 30.0  # mean brightness of the rectified screen below which the TV counts as off
 
@@ -52,10 +56,17 @@ class Ambilight(threading.Thread):
         self.stats = {"fps": 0.0, "frames": 0, "process_ms": 0.0, "output_fps": 0.0, "sent": 0, "error": None}
         self.smoother: Smoother | None = None
         self._frame_seq = 0
+        self._arrivals: collections.deque[float] = collections.deque(maxlen=900)  # when each camera frame came in
         self._frame_cond = threading.Condition(self.lock)
         self.drift: dict = {"moved": False}
         self._drift_hits = 0
+        self._exposure_boost = False  # while True the LEDs keep their last colors
+        self._tv = None  # the TV connection that the color table's rows use
+        self._tv_checked = 0.0
         self.calibration: dict = {"running": False}
+        # builds the connection to the TV for the calibration (replaced by a stand-in in tests)
+        self.detect_note = ""
+        self.tv_factory: Callable[[], object] = lambda: calibration.AdbTv(self.cfg.tv_adb_host, self.cfg.adb_path)
         self._rebuild()
 
     # --- configuration ------------------------------------------------------------------
@@ -86,7 +97,11 @@ class Ambilight(threading.Thread):
 
     def update_config(self, changes: dict) -> set[str]:
         with self.lock:
+            flips_before = (self.cfg.flip_horizontal, self.cfg.flip_vertical)
             changed = self.cfg.update(changes)
+            if changed & FLIP_KEYS and "corners" not in changed:
+                self._turn_corners_with_flip(flips_before)
+                changed.add("corners")
             if changed:
                 self._rebuild()
                 if changed & CAMERA_KEYS and self.source.supports_controls:
@@ -100,6 +115,27 @@ class Ambilight(threading.Thread):
                     log.exception("listener failed")
         return changed
 
+    def _turn_corners_with_flip(self, flips_before: tuple[bool, bool]) -> None:
+        """The stored corners are positions in the (flipped) picture: flipping the picture moves the screen, so the
+        corners are moved with it and the user does not have to set them again."""
+        corners = self.cfg.corners
+        if len(corners) != 4 or self.frame is None:
+            return
+        h, w = self.frame.shape[:2]
+        pts = np.asarray(corners, dtype=np.float64).reshape(4, 2).copy()
+        if flips_before[0] != self.cfg.flip_horizontal:
+            pts[:, 0] = w - pts[:, 0]
+        if flips_before[1] != self.cfg.flip_vertical:
+            pts[:, 1] = h - pts[:, 1]
+        self.cfg.corners = geometry.order_corners(pts).tolist()
+
+    def _oriented(self, frame: np.ndarray) -> np.ndarray:
+        """Apply the mirror options (OpenCV flip code: 0 = top/bottom, 1 = left/right, -1 = both)."""
+        h, v = self.cfg.flip_horizontal, self.cfg.flip_vertical
+        if not (h or v):
+            return frame
+        return cv2.flip(frame, -1 if (h and v) else (1 if h else 0))
+
     def set_corners(self, corners) -> None:
         ordered = geometry.order_corners(corners)
         self.update_config({"corners": ordered.tolist()})
@@ -107,10 +143,108 @@ class Ambilight(threading.Thread):
 
     # --- calibration --------------------------------------------------------------------
 
-    def autodetect_corners(self):
-        """TV switched off (dark against the wall) or showing a bright picture. Returns (corners, method)."""
-        frame = self.capture_average(3)
-        corners, method = geometry.detect_screen_auto(frame)
+    @contextlib.contextmanager
+    def holding_leds(self):
+        """While the camera settings are being changed or test pictures are on the TV the LEDs keep their colors."""
+        self._exposure_boost = True
+        try:
+            yield
+        finally:
+            self._exposure_boost = False
+
+    @contextlib.contextmanager
+    def long_exposure(self):
+        """Temporarily lengthen the exposure by `corner_exposure_factor` (yields whether that happened).
+
+        The LEDs keep their last colors meanwhile: the over-bright frames must not reach them.
+        """
+        cfg = self.cfg
+        boosted = min(int(cfg.exposure_us * max(cfg.corner_exposure_factor, 1.0)), MAX_BOOSTED_EXPOSURE_US)
+        if not self.source.supports_controls or boosted <= cfg.exposure_us:
+            yield False
+            return
+        self._exposure_boost = True
+        try:
+            self.source.apply_controls(dataclasses.replace(cfg, exposure_us=boosted))
+            time.sleep(cfg.exposure_settle_s + 6 * boosted / 1e6)  # frames already in flight still have the old exposure
+            yield True
+        finally:
+            self.source.apply_controls(cfg)
+            time.sleep(cfg.exposure_settle_s)
+            self._exposure_boost = False
+
+    @contextlib.contextmanager
+    def exposure_override(self, exposure_us: int):
+        """Apply another exposure for a moment; the LEDs keep their colors and the settings are restored afterwards."""
+        cfg = self.cfg
+        if not self.source.supports_controls:
+            yield False
+            return
+        self._exposure_boost = True
+        try:
+            self.source.apply_controls(dataclasses.replace(cfg, exposure_us=int(exposure_us)))
+            time.sleep(cfg.exposure_settle_s + 6 * max(exposure_us, cfg.exposure_us) / 1e6)  # frames in flight still have the old one
+            yield True
+        finally:
+            self.source.apply_controls(cfg)
+            time.sleep(cfg.exposure_settle_s)
+            self._exposure_boost = False
+
+    def white_exposure_ladder(self) -> list[int]:
+        """Short exposures to try for the white picture, shortest first (the camera works in steps of 100 µs)."""
+        base = max(int(self.cfg.corner_white_exposure_us), 100)
+        steps = sorted({max(100, round(e / 100) * 100) for e in (base / 4, base, base * 4, base * 16)})
+        return [e for e in steps if e <= max(self.cfg.exposure_us * 4, base)]
+
+    def detect_white_screen(self, progress=lambda step: None):
+        """The TV shows 100 % white (shown via adb by the caller); look for it with a short exposure.
+
+        Starts with the shortest exposure and only goes longer while the screen is not clearly visible:
+        the shortest one that works leaves the least room light and the least blooming around the edge.
+        Returns (corners, exposure_us) or (None, None).
+        """
+        for e in self.white_exposure_ladder():
+            progress(f"Suche die weiße Fläche (Belichtung 1/{round(1e6 / e)} s) …")
+            with self.exposure_override(e) as applied:
+                if not applied:
+                    return None, None
+                self.capture_average(2)  # frames already in flight still show the previous exposure: drop them
+                found = geometry.detect_white_screen(self.capture_average(3))
+            if found is not None:
+                return found[0], e
+        return None, None
+
+    def autodetect_corners(self, progress=lambda step: None):
+        """Find the screen. Returns (corners, method); `self.detect_note` says what else happened.
+
+        With a TV address (adb) the TV shows 100 % white and the camera looks for that bright area at a short
+        exposure: this does not depend on room light, furniture or wall color. Without one, or if that fails,
+        the screen is searched as it is: bright picture, or TV switched off. That is tried at the normal exposure
+        first. If it finds nothing (TV off in a dim room while the exposure is set for a bright HDR TV), once
+        more with a much longer exposure; the method then ends in "+lang".
+        """
+        self.detect_note = ""
+        if self.cfg.tv_adb_host.strip():
+            try:
+                found, exposure = calibration.with_test_picture(
+                    self, calibration.PATTERN_WHITE, lambda: self.detect_white_screen(progress), progress)[0]
+            except calibration.CalibrationError as e:
+                found, exposure = None, None
+                self.detect_note = f"Weißes Testbild nicht möglich ({e}) – suche ohne TV-Testbild."
+            else:
+                if found is None:
+                    self.detect_note = "Weiße Fläche nicht gefunden – suche ohne TV-Testbild."
+            if found is not None:
+                self.set_corners(found)
+                self.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
+                self._drift_hits = 0
+                return found, f"weiß@{exposure}"
+        corners, method = geometry.detect_screen_auto(self.capture_average(3))
+        if corners is None:
+            with self.long_exposure() as boosted:
+                if boosted:
+                    corners, method = geometry.detect_screen_auto(self.capture_average(3))
+                    method = f"{method}+lang" if corners is not None else None
         if corners is not None:
             self.set_corners(corners)
             self.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
@@ -169,34 +303,66 @@ class Ambilight(threading.Thread):
                 except Exception:
                     log.exception("drift check failed")
 
-    def _screen_mean(self) -> np.ndarray:
-        """Mean RGB of the inner 80 % of the screen in the last raw rectified frame."""
-        with self.lock:
-            rect = None if self.rect is None else self.rect.copy()
-        if rect is None:
-            raise RuntimeError("Noch kein entzerrtes Bild – erst die Bildschirmecken festlegen")
-        h, w = rect.shape[:2]
-        inner = rect[h // 10: h - h // 10, w // 10: w - w // 10]
-        return inner.reshape(-1, 3).mean(axis=0)[::-1]
+    def _screen_mean(self, frames: int = 5) -> np.ndarray:
+        """Mean RGB of the inner 80 % of the screen, averaged over a few fresh camera frames."""
+        if len(self.cfg.corners) != 4:
+            raise RuntimeError("Erst die Bildschirmecken festlegen")
+        return calibration.measure_screen(self, frames)
 
-    def calibrate_black(self) -> list[float]:
-        """TV shows black: the camera's remaining brightness becomes the black level."""
-        black = [round(float(v), 1) for v in self._screen_mean()]
+    def calibrate_black(self) -> tuple[list[float], bool]:
+        """TV shows black: the camera's remaining brightness becomes the black level. (value, shown by us)"""
+        mean, shown = calibration.with_test_picture(self, calibration.PATTERN_BLACK, self._screen_mean)
+        black = [round(float(v), 1) for v in mean]
         self.update_config({"black_level_rgb": black})
-        return black
+        return black, shown
 
-    def calibrate_white(self) -> list[float]:
+    def calibrate_white(self) -> tuple[list[float], bool]:
         """TV shows white: gains that make it neutral and nearly full brightness."""
-        gains = [round(g, 3) for g in white_gains(self._screen_mean(), self.cfg.black_level_rgb)]
+        mean, shown = calibration.with_test_picture(self, calibration.PATTERN_WHITE, self._screen_mean)
+        gains = [round(g, 3) for g in white_gains(mean, self.cfg.black_level_rgb)]
         self.update_config({"white_gains_rgb": gains})
-        return gains
+        return gains, shown
 
-    def camera_auto_white(self) -> list[float] | None:
+    def camera_auto_white(self, show_white: bool = False) -> list[float] | None:
+        """Let the camera settle its white balance on a white screen. `show_white`: show it via adb first."""
         if not hasattr(self.source, "auto_white_balance"):
             return None
-        gains = self.source.auto_white_balance()
+        if show_white:
+            gains, _ = calibration.with_test_picture(self, calibration.PATTERN_WHITE, self.source.auto_white_balance)
+        else:
+            gains = self.source.auto_white_balance()
         self.update_config({"colour_gains": [round(g, 3) for g in gains]})
         return gains
+
+    def _tv_ready(self):
+        """A connected, awake TV. The connection is reused for five minutes, so that clicking through colors is quick."""
+        if not self.cfg.tv_adb_host.strip():
+            raise calibration.CalibrationError("TV-Adresse für adb fehlt (Einstellungen → Ein-Knopf-Einmessen)")
+        now = time.monotonic()
+        if self._tv is None or now - self._tv_checked > 300:
+            tv = self.tv_factory()
+            tv.connect()
+            if not tv.is_awake():
+                tv.wake()
+                time.sleep(self.cfg.tv_wake_wait_s)
+            self._tv = tv
+        self._tv_checked = now
+        return self._tv
+
+    def tv_show_color(self, rgb) -> None:
+        """Show one solid color on the TV and leave it there (for looking at a row of the color table)."""
+        for attempt in (1, 2):
+            try:
+                self._tv_ready().show_color(tuple(int(v) for v in rgb))
+                return
+            except calibration.CalibrationError:
+                self._tv = None  # connection may be stale: reconnect once
+                if attempt == 2:
+                    raise
+
+    def tv_home(self) -> None:
+        self._tv_ready().home()
+        self._tv = None
 
     def test_sides(self, seconds: float = 5.0) -> None:
         self._test_until = time.monotonic() + seconds
@@ -211,6 +377,33 @@ class Ambilight(threading.Thread):
 
     def stop(self) -> None:
         self._halt.set()
+
+    def frame_timing(self, window: float = 5.0) -> dict:
+        """How evenly the camera delivers frames over the last `window` seconds.
+
+        A smooth camera has `max_gap_ms` close to `median_ms`. A stall of the camera or the USB link shows as a long
+        gap; `stalls` counts gaps of more than 2.5 times the usual interval.
+        """
+        now = time.monotonic()
+        times = [t for t in list(self._arrivals) if t >= now - window]
+        if len(times) < 3:
+            return {"fps": 0.0, "median_ms": 0.0, "max_gap_ms": 0.0, "stalls": 0, "frames": len(times)}
+        gaps = np.diff(times) * 1000.0
+        median = float(np.median(gaps))
+        return {"fps": round((len(times) - 1) / (times[-1] - times[0]), 1), "median_ms": round(median, 1),
+                "max_gap_ms": round(float(gaps.max()), 1), "stalls": int((gaps > 2.5 * max(median, 1.0)).sum()),
+                "frames": len(times)}
+
+    @property
+    def frame_seq(self) -> int:
+        """Number of the newest camera frame."""
+        return self._frame_seq
+
+    def wait_for_frame(self, last_seq: int, timeout: float = 1.0) -> int:
+        """Block until a camera frame newer than `last_seq` is there (or the timeout passes); returns its number."""
+        with self._frame_cond:
+            self._frame_cond.wait_for(lambda: self._frame_seq != last_seq, timeout)
+            return self._frame_seq
 
     def run(self) -> None:
         out = threading.Thread(target=self._output_loop, name="output", daemon=True)
@@ -229,6 +422,7 @@ class Ambilight(threading.Thread):
                 time.sleep(0.05)
                 continue
             t0 = time.monotonic()
+            self._arrivals.append(t0)
             try:
                 self.process(frame)
                 self.stats["error"] = None
@@ -294,12 +488,13 @@ class Ambilight(threading.Thread):
 
     def process(self, frame: np.ndarray, now: float | None = None) -> np.ndarray | None:
         """Analyse one camera frame and hand the colors to the smoothing as new targets."""
+        frame = self._oriented(frame)
         with self.lock:
             cfg, matrix, layout = self.cfg, self.matrix, self.layout
             self.frame = frame
             self._frame_seq += 1
             self._frame_cond.notify_all()
-            if matrix is None:
+            if matrix is None or self._exposure_boost:
                 return None
             rect = geometry.rectify(frame, matrix)
             self.rect = rect
@@ -316,7 +511,7 @@ class Ambilight(threading.Thread):
                 self._zones = layout.zones(rect.shape[1], rect.shape[0], cfg.depth_percent, self.active, cfg.inset_percent)
                 self._zones_key = key
             means = zone_means(rect, self._zones)
-            target = self.colors.correct(means[self.led_to_zone])
+            target = blur_along_strip(self.colors.correct(means[self.led_to_zone]), blur_sigma(cfg.led_blur))
             now = time.monotonic() if now is None else now
             self.smoother.set_target(target, now)
             self._last_target = now
@@ -329,6 +524,7 @@ class Ambilight(threading.Thread):
             frame_size = None if self.frame is None else [int(self.frame.shape[1]), int(self.frame.shape[0])]
             return {
                 "stats": {k: (round(v, 1) if isinstance(v, float) else v) for k, v in self.stats.items()},
+                "timing": self.frame_timing(),
                 "wled_error": self.sender.last_error,
                 "frame_size": frame_size,
                 "active": list(self.active),
@@ -338,6 +534,8 @@ class Ambilight(threading.Thread):
                            "left": self.layout.left, "zone_of_led": self.led_to_zone.tolist()},
                 "testing": time.monotonic() < self._test_until,
                 "camera_controls": self.source.supports_controls,
+                "camera": {"kind": self.source.kind, "notes": list(self.source.notes),
+                           "auto_white_balance": hasattr(self.source, "auto_white_balance")},
                 "mqtt": self.mqtt.status() if self.mqtt is not None else {"enabled": False},
                 "drift": {k: v for k, v in self.drift.items() if k != "suggested"},
                 "color_profile": ({"created": self.cfg.color_profile.get("created"),

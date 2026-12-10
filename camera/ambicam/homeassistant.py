@@ -1,7 +1,7 @@
 """Home Assistant via MQTT Discovery (entity set modelled on quiet-ambilight).
 
 All entities appear under one device "AmbiCam": an on/off switch, brightness, smoothing mode
-and time, saturation, film-bar detection, a side-test button and diagnostic sensors.
+and time, saturation, strip blur, film-bar detection, a side-test button and diagnostic sensors.
 Availability is published retained, with "offline" as last will.
 
 Needs paho-mqtt: on Raspberry Pi OS `sudo apt install python3-paho-mqtt` (works with 1.6 and 2.x).
@@ -15,6 +15,7 @@ import threading
 import time
 
 from . import __version__
+from .colors import BLUR_LEVELS
 from .config import MQTT_KEYS
 
 log = logging.getLogger("ambicam.mqtt")
@@ -171,6 +172,8 @@ class HomeAssistantBridge:
             app.update_config({"brightness": max(0.0, min(float(value), 100.0)) / 100.0})
         elif key == "saturation":
             app.update_config({"saturation": float(value)})
+        elif key == "led_blur":
+            app.update_config({"led_blur": max(0, min(int(round(float(value))), BLUR_LEVELS))})
         elif key == "smoothing_mode":
             app.update_config({"smoothing_mode": LABEL_MODES.get(value, value)})
         elif key == "smoothing_time":
@@ -214,11 +217,13 @@ class HomeAssistantBridge:
                state_topic=st("smoothing_mode"), options=list(MODE_LABELS.values()), icon="mdi:sine-wave")
         entity("number", "smoothing_time", "Glättungszeit", command_topic=cmd("smoothing_time"),
                state_topic=st("smoothing_time"), min=25, max=2000, step=25, mode="box",
-               unit_of_measurement="ms", entity_category="config")
+               unit_of_measurement="ms", icon="mdi:timer-sand")
         entity("number", "saturation", "Sättigung", command_topic=cmd("saturation"), state_topic=st("saturation"),
-               min=0.5, max=2.0, step=0.05, mode="box", entity_category="config")
+               min=0.5, max=2.0, step=0.05, mode="box", icon="mdi:palette-outline")
+        entity("number", "led_blur", "Weichzeichnung", command_topic=cmd("led_blur"), state_topic=st("led_blur"),
+               min=0, max=BLUR_LEVELS, step=1, mode="slider", icon="mdi:blur")
         entity("switch", "letterbox", "Filmbalken erkennen", command_topic=cmd("letterbox"),
-               state_topic=st("letterbox"), entity_category="config")
+               state_topic=st("letterbox"), icon="mdi:movie-open-outline")
         entity("button", "test_sides", "LED-Seiten prüfen", command_topic=cmd("test_sides"),
                payload_press="PRESS", entity_category="diagnostic")
         entity("button", "calibrate", "Automatisch einmessen", command_topic=cmd("calibrate"),
@@ -248,6 +253,7 @@ class HomeAssistantBridge:
             "smoothing_mode": MODE_LABELS.get(cfg.smoothing_mode, cfg.smoothing_mode),
             "smoothing_time": str(round(cfg.smoothing_time_ms)),
             "saturation": f"{cfg.saturation:.2f}",
+            "led_blur": str(int(cfg.led_blur)),
             "letterbox": "ON" if cfg.letterbox else "OFF",
         }
         for key, value in states.items():
