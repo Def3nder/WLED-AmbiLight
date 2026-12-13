@@ -326,7 +326,7 @@ Einrichtung:
   „USB-Debugging zulassen?“. Mit **„Immer von diesem Computer zulassen“** bestätigen und
   noch einmal starten.
 
-Die Test-App „AmbiLight-Test“ muss auf dem TV installiert sein; sie zeigt die Testbilder.
+Die Test-App „AmbiLight-Test“ muss auf dem TV installiert sein; sie zeigt die Testbilder (Bauen und Installieren: [Haupt-README](../README.md#die-test-app-auf-dem-tv)).
 Den Knopf gibt es auch in Home Assistant („Automatisch einmessen“).
 
 **Zur Sicherheit:** Mit dieser Freigabe kann der Pi den Fernseher vollständig fernsteuern.
@@ -483,11 +483,12 @@ Abschalten lässt sich die Prüfung unter **Ein-Knopf-Einmessen und Überwachung
 
 ### Von Hand
 
-Die Testbilder zeigt die Test-App auf dem TV: **AmbiLight-Test → „Testbilder für die
-Kamera“**, mit ◀ ▶ blättern. Per adb geht es auch:
+Die Testbilder zeigt die Test-App auf dem TV. Sie hat kein eigenes Menü und erscheint nicht im Launcher; man startet sie per adb:
 `adb shell am start -n dev.ambilight.probe/.PatternActivity --ei pattern 0`
-(0 = Weiß, 1 = Schwarz, 2 = farbige Ränder). Eine einzelne Farbe zeigt
+(0 = Weiß, 1 = Schwarz, 2 = farbige Ränder; mit ◀ ▶ der Fernbedienung wechselt man, „Zurück“ beendet). Eine einzelne Farbe zeigt
 `--ei color 16744448` (die Zahl ist `R·65536 + G·256 + B`, hier Orange 255/128/0).
+Als Fenster über der laufenden App (80 % deckend, nur zum Finden des Bildschirms): `adb shell am start-foreground-service -n dev.ambilight.probe/.OverlayService --ei pattern 0`,
+entfernen mit `--ez hide true`.
 
 1. **LEDs:** wie oben.
 2. **Bildschirmecken:** **„Ecken automatisch erkennen“**, oder die vier Ecken anklicken,
@@ -766,61 +767,47 @@ python -m unittest discover -s tests
 
 | Datei | Inhalt |
 |---|---|
+| `install.sh`, `update.sh` | Einrichtung und Update des Dienstes auf dem Pi (siehe „Raspberry Pi einrichten“); `deploy/apt-packages.txt` ist die Paketliste |
+| `ambicam/__main__.py` | Programmstart (`python3 -m ambicam`), Weboberfläche, Home-Assistant-Anbindung |
+| `ambicam/config.py` | alle Einstellungen, getrennt in `config.json` und `config.calibration.json` |
 | `ambicam/layout.py` | LED-Kette um den TV, Zuordnung LED → Randzone |
 | `ambicam/geometry.py` | Entzerrung über die vier Ecken; Erkennung des Bildschirms (TV aus, weiß, Differenzbild) |
 | `ambicam/exposure.py` | Optimierung von Belichtung und Verstärkung, Pastell-Auswertung |
 | `ambicam/calibration.py` | Ein-Knopf-Einmessen und Farbkalibrierung: TV-Steuerung per adb, Messung, Selbsttest |
 | `ambicam/colorprofile.py` | Referenzfarben, Anpassung (Kennlinien + Farbmatrix), Fehlermessung mit Auslassen je einer Farbe |
-| `ambicam/colors.py` | Zonenmittel, Schwarzwert, Weißabgleich, Sättigung |
+| `ambicam/colors.py` | Zonenmittel, Schwarzwert, Weißabgleich, Farbverstärkung, Sättigung, Vibrance, Weichzeichnung über die LEDs |
 | `ambicam/smoothing.py` | Glättung (Feder, adaptiv, exponentiell) und Flackerschutz |
 | `ambicam/homeassistant.py` | Home Assistant per MQTT Discovery |
 | `ambicam/letterbox.py` | Erkennung von Filmbalken (21:9), damit die LEDs dem sichtbaren Bild folgen |
 | `ambicam/wled.py` | WLED-Echtzeitpakete (DRGB/DNRGB) und Abfrage von `/json/info` |
-| `ambicam/sources.py` | Pi-Kamera (feste Belichtung, Weißabgleich, Fokus), Video, Simulation |
+| `ambicam/sources.py` | Pi-Kamera (feste Belichtung, Weißabgleich, Fokus; ganz abschaltbar), Video, Simulation |
 | `ambicam/usbcam.py` | USB-Webcam mit festen Reglern über `v4l2-ctl` |
 | `ambicam/stderrfilter.py` | blendet die JPEG-Warnung der Webcam aus der Fehlerausgabe aus und zählt sie |
-| `ambicam/pipeline.py` | Kamera-Schleife (Zielfarben) und Ausgabetakt (Glättung → WLED) |
+| `ambicam/pipeline.py` | Kamera-Schleife (Zielfarben, Kamera ein/aus) und Ausgabetakt (Glättung → WLED) |
 | `ambicam/web.py`, `static/index.html` | Weboberfläche |
 
 ## Stand
 
-- **Am PC getestet:**
-  - 98 automatische Tests, darunter ein Durchlauf von der simulierten Kamera bis zum
-    UDP-Paket.
-  - USB-Webcam: gegen die echte Reglerliste einer Logitech C310 (aus `v4l2-ctl --list-ctrls`
-    am Pi) mit einem Ersatz für die Kamera, der sich wie das Gerät verhält: Regler sind „inactive“,
-    solange die Automatik an ist, außerhalb des Bereichs liegende Werte werden abgelehnt. Geprüft
-    sind die Reihenfolge (Automatik aus, dann Werte), Einrasten auf die Schritte der Kamera und
-    Begrenzen auf ihren Bereich, fehlende Regler, Auslesen zur Kontrolle sowie das Öffnen mit
-    MJPEG, 720p und kurzer Warteschlange.
-  - Farbkalibrierung: Im Simulator mit einer Kamera, die Farben mischt und Mitteltöne
-    staucht, sinkt der mittlere Farbfehler von ΔE 7,1 auf 0,7, bei Hauttönen von 6,9 auf
-    0,6. Das wurde auch an fünf Farben geprüft, die nicht in der Kalibrierung vorkamen.
-    Das ist ein Bestwert, weil die simulierte Kamera genau so verfälscht, wie das Modell es
-    ausgleichen kann. Eine echte Kamera ist unordentlicher.
-  - Ecken-Erkennung, Verschiebe-Warnung und Ein-Knopf-Einmessen: mit simuliertem Raum
-    und TV, mit Störobjekten (schwarzer Lautsprecher, dunkles Bild, Sideboard, Kabel)
-    und mit kopfüber hängender Kamera. Die adb-Steuerung ist mit einem Ersatzprogramm
-    statt echtem adb getestet.
-  - Die Erkennung „TV aus“ an einem Handyfoto des echten Wohnzimmers aus Sicht der
-    späteren Kamera: Sie fand den TV als einzigen Kandidaten. Das Foto ist nicht Teil
-    des Projekts.
-  - Alle Glättungsverfahren, Flackerschutz, Lebenszeichen und das Abschalten ohne
-    Kamerabild.
-  - Die MQTT-Anbindung mit paho-mqtt 1.6 und 2.1, wie sie die beiden aktuellen Raspberry
-    Pi OS mitbringen, über einen Test-Broker. Ein zweiter Client übernimmt dabei die
-    Rolle von Home Assistant.
-  - Die Weboberfläche im Browser: Die Kalibrierung per Klicken und Ziehen trifft die Ecken
-    auf etwa 1 Pixel. Eine Verarbeitung dauert unter 1 ms je Bild.
-- **Noch nicht getestet:**
-  - die echte Pi-Kamera (`PiCameraSource`)
-  - Farbtreue, Spiegelungen und Verzögerung im echten Raum
-  - eine echte Home-Assistant-Installation mit Mosquitto
-  - das Ein-Knopf-Einmessen und die Farbkalibrierung mit echtem adb und echtem TV
-    (die TV-App mit den einfarbigen Referenzfarben ist gebaut und installiert, aber die
-    Farben habe ich auf dem Bildschirm noch nicht angesehen)
-  - wie groß der Gewinn bei einer echten Pi-Kamera wird
-  - die USB-Webcam am echten Pi: ob die C310 die gesetzten Werte wirklich übernimmt, zeigen die
-    Hinweise unter „Kamera“ in der Weboberfläche
+Alles Folgende gilt für den Stand dieses Repositorys; die Übersicht und die Grenzen stehen auch in der [Haupt-README](../README.md#stand-und-grenzen).
 
-  Das geht erst mit der Hardware.
+- **Automatische Tests (rund 480):** am PC ohne Kamera, ohne TV, ohne Pi, mit Python 3.12 und `paho-mqtt` 1.6 und 2.1.
+  - Ein Durchlauf von der simulierten Kamera bis zum UDP-Paket; Entzerrung, Randzonen, Farbpipeline und alle Glättungsverfahren.
+  - Ecken-Erkennung (TV aus, Weiß, Differenzbild), Verschiebe-Warnung und Ein-Knopf-Einmessen mit simuliertem Raum und TV, mit Störobjekten und kopfüber hängender Kamera.
+  - Farbkalibrierung: Im Simulator mit einer Kamera, die Farben mischt und Mitteltöne staucht, sinkt der mittlere Farbfehler von ΔE 7,1 auf 0,7 (bei Hauttönen von 6,9 auf 0,6),
+    auch an fünf Farben, die nicht in der Kalibrierung vorkamen. Das ist ein Bestwert, weil die simulierte Kamera genau so verfälscht, wie das Modell es ausgleichen kann.
+  - USB-Webcam gegen die echte Reglerliste einer Logitech C310 (aus `v4l2-ctl --list-ctrls`) mit einem Ersatz, der sich wie das Gerät verhält.
+  - Das An- und Ausschalten der Kamera (Pi-Kamera und USB-Webcam werden freigegeben und mit den aktuellen Einstellungen wieder geöffnet), das Fenster über der laufenden App,
+    die Wiederherstellung des TV-Zustands, Filmbalken-Erkennung mit Untertiteln, Blitzen und dunklen Szenen, Farbstufen, Weichzeichnung.
+  - Die MQTT-Anbindung über einen Test-Broker, in dem ein zweiter Client die Rolle von Home Assistant spielt.
+  - **`install.sh` und `update.sh`** laufen in einer Sandbox mit einem echten Git-Repository (nur `sudo`, `systemctl`, `apt-get`, `visudo` und Ähnliches sind Attrappen).
+  - Zu den neueren Funktionen wurden **absichtlich Fehler eingebaut** (Mutationstest), um zu sehen, ob die Tests sie bemerken; gefundene Lücken wurden geschlossen.
+- **An der echten Hardware bestätigt:**
+  - Pi mit **USB-Webcam (Logitech C310)**: Weboberfläche, Home-Assistant-Anbindung mit allen Einträgen, Eckenerkennung.
+  - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm.
+  - Das Lesen des TV-Zustands (Standby, Bildschirmschoner, App im Vordergrund), das Fenster über dem Bildschirmschoner (er läuft weiter) und die Wiederherstellung von Standby und YouTube.
+- **Noch nicht an der echten Hardware geprüft:**
+  - die echte **Pi Camera Module 3** und das Aus- und Wiedereinschalten der Pi-Kamera
+  - `install.sh` und `update.sh` auf einem echten Pi (und die Python-Version dort: getestet ist mit 3.12 am PC, Raspberry Pi OS bringt meines Wissens 3.11 mit)
+  - Farbtreue, Spiegelungen und Verzögerung im Wohnzimmer und wie groß der Gewinn der Farbkalibrierung an einer echten Kamera wird
+  - das Fenster über Prime Video und Disney+ (Netflix ist bestätigt)
+  - wie viel Strom und Wärme das Abschalten der Kamera spart

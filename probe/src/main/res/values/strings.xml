@@ -1,24 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AmbiLight-Test</string>
-    <string name="wled_host">WLED-Adresse (IP oder Hostname)</string>
-    <string name="led_counts">LEDs oben / rechts / unten / links</string>
-    <string name="start_corner">LED 1 beginnt an der Ecke</string>
-    <string name="direction">Richtung der LED-Kette (von vorn gesehen)</string>
-    <string name="offset">Versatz (LEDs)</string>
-    <string name="brightness">Helligkeit %</string>
-    <string name="mode">Aufnahmemodus</string>
-    <string name="label">Ich teste gerade</string>
-    <string name="start">Test starten</string>
-    <string name="stop">Test stoppen</string>
-    <string name="sides">LED-Seiten prüfen (5 s)</string>
-    <string name="reset">Ergebnisse löschen</string>
-    <string name="patterns">Testbilder für die Kamera</string>
-    <string name="results">Ergebnisse</string>
-    <string name="no_results">Noch keine Ergebnisse.</string>
-    <string name="running_hint">Test läuft. Jetzt die Quelle aufrufen (z. B. HDMI-Eingang), mindestens 30 s warten und dann hierher zurückkehren.</string>
-    <string name="capture_denied">Bildschirmaufnahme wurde nicht erlaubt. Falls kein Dialog erschienen ist, am PC ausführen:\nadb shell appops set dev.ambilight.probe PROJECT_MEDIA allow</string>
-    <string name="capture_missing">Dieses Gerät bietet keinen Dialog für die Bildschirmaufnahme an. Am PC ausführen:\nadb shell appops set dev.ambilight.probe PROJECT_MEDIA allow</string>
-    <string name="sides_done">Seitentest gesendet: oben rot, rechts grün, unten blau, links gelb, LED 1–3 weiß.</string>
-    <string name="howto">So geht der Test: „Ich teste gerade“ auf die Quelle stellen, „Test starten“, zur Quelle wechseln und 30 s warten. Im Modus „Alle Modi im Wechsel“ wechselt die App alle 5 s die Aufnahmeart. Leuchtet WLED passend zum Bild, sieht diese Aufnahmeart das Bild. Danach hierher zurückkehren: Die Tabelle und die Vorschaubilder zeigen, was jede Aufnahmeart gesehen hat. „Inhalt“ ist der größte gemessene Anteil nicht schwarzer Pixel.</string>
 </resources>

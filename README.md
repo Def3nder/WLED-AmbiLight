@@ -1,207 +1,317 @@
-# TCL-WLED-AmbiLight
+# AmbiCam – Kamera-Ambilight für den TCL Q7C
 
-Ziel: ein Ambilight für den TCL Q7C (Google TV), das die Farben am Bildrand an ein
-externes [WLED](https://kno.wled.ge/) schickt. Die Idee stammt aus
-[quiet-ambilight](https://github.com/charlyschulte/quiet-ambilight) (Samsung Tizen).
+Ein Ambilight für den **TCL Q7C (Google TV)**: Eine Kamera filmt den Fernseher, ein Raspberry Pi macht daraus die
+Farben der Bildränder und schickt sie per WLAN an ein [WLED](https://kno.wled.ge/) mit LED-Streifen hinter dem TV.
+Das funktioniert mit **jedem** Inhalt, auch mit Netflix, Prime Video und Disney+, weil die Kamera nur sieht, was auf dem Panel leuchtet.
 
-Dort liest ein Dienst das Videobild über private Samsung-Bibliotheken. Unter Android
-gibt es das nicht. Vor dem eigentlichen Projekt klärt dieses Repository deshalb eine
-Frage: **Über welchen Weg kommt eine App auf diesem Fernseher an das Bild, vor allem
-an das des HDMI-Eingangs?**
+Die Idee (Randzonen, WLED-Echtzeit, Filmbalken-Erkennung) stammt aus
+[quiet-ambilight](https://github.com/charlyschulte/quiet-ambilight) für Samsung-TVs. Der Code hier ist neu geschrieben.
 
-> **Ergebnis:** Auf dem TCL kommt keine App an HDMI- oder DRM-Video (Netflix, Prime
-> Video, Disney+). Details stehen weiter unten unter „Ergebnis auf dem Q7C“. Der weitere
-> Weg ist deshalb ein **Kamera-Ambilight**: eine Kamera an der gegenüberliegenden Wand,
-> ein Raspberry Pi und WLED. Siehe [camera/README.md](camera/README.md). Die Test-App
-> unten liefert dafür die Testbilder (Weiß, Schwarz, farbige Ränder).
+```
+ Kamera (Pi Camera Module 3 oder USB-Webcam, an der Wand gegenüber)
+   │  Bild
+   ▼
+ Raspberry Pi: AmbiCam (Python, OpenCV)
+   │  entzerren → Randzonen mitteln → Farbkorrektur → Weichzeichnung → Glättung
+   ├──────────► WLED (ESP32) per WLAN, UDP-Echtzeitprotokoll ──► LED-Streifen hinter dem TV
+   ├──────────► Home Assistant per MQTT (Schalter, Regler, Diagnose)
+   └──────────► Weboberfläche (Einrichtung, Kalibrierung, Vorschau)
+   │  adb (nur beim Einmessen)
+   ▼
+ TCL-TV: kleine Test-App „AmbiLight-Test“ (Testbilder, auch als Fenster über der laufenden App)
+```
 
-## Was getestet wird
+## Inhalt
 
-| Weg | Wie | Wer nimmt auf |
+1. [Warum eine Kamera?](#warum-eine-kamera)
+2. [Hardware](#hardware)
+3. [Schnellstart](#schnellstart)
+4. [Funktionen](#funktionen)
+5. [Home Assistant](#home-assistant)
+6. [Betrieb: Dienst, Updates, Sicherungen](#betrieb-dienst-updates-sicherungen)
+7. [Die Test-App auf dem TV](#die-test-app-auf-dem-tv)
+8. [Fehlersuche](#fehlersuche)
+9. [Tests](#tests)
+10. [Aufbau des Repositorys](#aufbau-des-repositorys)
+11. [Sicherheit und Datenschutz](#sicherheit-und-datenschutz)
+12. [Stand und Grenzen](#stand-und-grenzen)
+
+Die ausführliche Anleitung zur Software (alle Einstellungen, jede Kalibrierung, Glättung, Home Assistant) steht in
+**[camera/README.md](camera/README.md)**. Diese Seite ist der Überblick und der Einstieg.
+
+## Warum eine Kamera?
+
+Bei Samsung liest quiet-ambilight das Videobild über private Systembibliotheken. Auf Android gibt es das nicht. Vor dem
+eigentlichen Projekt war deshalb zu klären: **Kommt eine App auf dem TCL an das Bild, vor allem an HDMI und an DRM-Video?**
+Dafür wurde am 08.12.2026 eine Test-App mit mehreren Aufnahmewegen gebaut und am echten Fernseher ausprobiert.
+
+Gerät: TCL Smart TV Pro `G08`, MediaTek MT9689 (Plattform `merak`), Android 14, Firmware AU02. HDMI 1: Apple TV über einen AV-Receiver.
+
+| Quelle | `screencap` | `screencap -s 1/2` | `screenrecord` | App: Standard | App: Encoder-RGBA | App: Codec |
+|---|---|---|---|---|---|---|
+| Startbildschirm | sichtbar | leer | sichtbar | sichtbar | sichtbar | sichtbar |
+| HDMI 1 | leer | leer | schwarz | schwarz | nur TCL-Einblendung | nur TCL-Einblendung |
+| YouTube (ohne DRM) | sichtbar | leer | sichtbar | sichtbar | sichtbar | sichtbar |
+| Netflix | leer | – | – | Video schwarz | Video schwarz | Video schwarz |
+| Prime Video | Menü sichtbar, Video schwarz | – | – | Menü sichtbar, Video schwarz | Menü sichtbar, Video schwarz | Menü sichtbar, Video schwarz |
+| Disney+ | Startbild sichtbar, Video leer | – | – | Startbild sichtbar, Video schwarz | Startbild sichtbar, Video schwarz | Startbild sichtbar, Video schwarz |
+
+- **Das HDMI-Bild ist für Apps nicht erreichbar.** SurfaceFlinger führt es als `SIDEBAND`-Ebene (3840 × 2160), die an jeder Bildschirmaufnahme vorbeiläuft.
+  Die TCL-eigene Option `screencap -s 1` (Video-Ebene) blockt der Dienst `tcl-screencontrol-cap` mit `PERMISSION_DENIED`, auch für die adb-Shell.
+  Der MediaTek-Capture-Dienst (`vendor.mediatek.hardware.capture.ICapture`) ist nur für Systemprozesse gedacht.
+- **Netflix, Prime Video und Disney+ sind in jedem Modus schwarz.** Sie spielen über den geschützten Videopfad ab (Widevine L1), und SurfaceFlinger markiert die
+  Videoebenen als sicher. Eine App auf dem Fernseher kann diese Inhalte nicht auswerten. **Eine Umgehung des Kopierschutzes ist ausdrücklich nicht Teil dieses Projekts.**
+- **YouTube (ohne DRM)** sieht schon die normale Bildschirmaufnahme, aber nur mit 1 bis 9 Bildern pro Sekunde.
+- **Bildmesswerte ohne Root** (so wie es Samsung oder Philips mit ihrer Bildverarbeitung machen) gibt der TV nicht heraus:
+
+| Quelle | Über die adb-Shell erreichbar | Ergebnis |
 |---|---|---|
-| `screencap` | Bildschirmfoto der Android-Shell | adb-Skript |
-| `screenrecord` | Bildschirmvideo der Android-Shell (läuft über den Video-Encoder) | adb-Skript |
-| **Standard** | Bildschirmaufnahme (MediaProjection) → ImageReader RGBA | Test-App |
-| **Enc-RGBA** | wie Standard, Puffer zusätzlich als „für Video-Encoder“ markiert | Test-App |
-| **Enc-YUV** | wie Enc-RGBA, aber im YUV-Format | Test-App |
-| **Codec** | Bildschirmaufnahme → H.264-Encoder → Decoder → YUV | Test-App |
+| TCL-Dienst `tcl_tv_display`: Local-Dimming-Daten | ja | 36 × 20 = 720 Zonen, aber alle Werte 0 |
+| MediaTek-Treiber `Localdimming/*` im sysfs | nein | SELinux verweigert das Lesen |
+| MediaTek `vendor.mediatek.hardware.pq.IPq` | ja | keine Werte |
+| MediaTek `ICapture` (`screencap -s 1`) | nein | `PERMISSION_DENIED` |
 
-Viele Fernseher legen Video auf eine eigene Hardware-Ebene, die die normale
-Bildschirmaufnahme nicht sieht. Die Varianten mit Encoder-Markierung und der
-Codec-Weg können den Compositor dazu bringen, diese Ebene trotzdem mitzunehmen.
-Ob das beim Q7C klappt, zeigt nur der Test.
+Selbst gefüllte Local-Dimming-Daten wären nur Helligkeiten der Hintergrundbeleuchtung, keine Farben.
 
-Getestet wird je Quelle: **Startbildschirm**, **HDMI-Eingang**, **App-Video**
-(YouTube, ohne DRM). Netflix und andere DRM-Apps lassen sich in der Test-App
-manuell prüfen. Dort ist ein schwarzes Bild zu erwarten.
+**Folgerung:** Auf dem TV selbst ist ein Ambilight für Netflix, Prime und Disney+ nicht möglich. Was bleibt, ist der Blick von außen:
+eine **Kamera**. Sie sieht, was das Panel zeigt, unabhängig vom Kopierschutz und vom Eingang. Der Code der Aufnahme-Versuche ist aus dem Projekt entfernt;
+er steht im Git-Verlauf (zuletzt in Commit `21d285f`: `probe/…` und `tools/probe.ps1`). Die Test-App auf dem TV ist nur noch die kleine Hilfe für die Kalibrierung.
 
-Während des Tests schickt die App die Randfarben live an WLED. Leuchtet die LED-Kette
-passend zum Bild, sieht der gerade aktive Modus das Bild.
+## Hardware
 
-## Vorbereitung am Fernseher
-
-1. **Entwickleroptionen einschalten:** Einstellungen → System → Info →
-   „Android TV-Betriebssystem-Build“ siebenmal anklicken.
-2. **Debugging einschalten:** Einstellungen → System → Entwickleroptionen →
-   „USB-Debugging“. TCL-Google-TVs nehmen adb dann übers Netzwerk auf Port 5555 an.
-3. **IP-Adresse notieren:** Einstellungen → Netzwerk und Internet → aktives Netzwerk.
-4. Eine **HDMI-Quelle** anschließen und ein farbiges, bewegtes Bild abspielen
-   (kein Standby, kein schwarzer Bildschirm).
-5. WLED läuft im selben Netz. Unter *Config → Sync Interfaces* muss
-   „Realtime → Receive UDP realtime“ aktiv sein (Standard).
-
-## Automatischer Test (empfohlen)
-
-```powershell
-.\tools\probe.ps1 -Tv 192.168.1.80
-```
-
-Beim ersten Verbinden fragt der Fernseher „USB-Debugging zulassen?“. Das bitte mit
-„Immer zulassen“ bestätigen. Der Durchlauf dauert etwa drei Minuten und schaltet
-dabei selbst zwischen Startbildschirm, HDMI und YouTube um.
-
-| Parameter | Bedeutung |
+| Teil | Beispiel / Hinweis |
 |---|---|
-| `-HdmiPort 1` | HDMI-Anschluss; das Skript ruft ihn über die TV-Input-Adresse auf (Tastencodes ignoriert der TCL) |
-| `-WledHost 192.168.1.50` | WLED-Adresse, damit die LED-Kette während des Tests mitläuft |
-| `-Leds 30,50,30,50` | LEDs oben, rechts, unten, links |
-| `-Step inventory\|shell\|app` | nur einen Teil ausführen |
-| `-SecondsPerSource 25` | Testdauer je Quelle (alle 5 s wechselt der Modus) |
+| Raspberry Pi | 4 oder 5, Raspberry Pi OS Lite 64 Bit; LAN-Kabel empfohlen, WLAN reicht |
+| Kamera | **Raspberry Pi Camera Module 3** (Standard; die NoIR-Version geht auch, spiegelt aber Infrarot aus dem Raum mit). Beim Pi 5 das 22→15-Pin-Kabel. Alternativ eine **USB-Webcam** (getestet: Logitech C310) |
+| LED-Streifen und WLED | z. B. ESP32 mit ca. 200 LEDs; WLED mit aktivem „Receive UDP realtime“ |
+| Aufstellung | Kamera auf Höhe der TV-Oberkante an der gegenüberliegenden Wand, etwa 4 m bei einem 55-Zoll-TV |
+| Gehäuse | 3D-Druck-Dateien für Pi-Gehäuse und Kamerahalter liegen im Ordner `Raspberry Pi Gehäuse/` |
 
-Ergebnisse landen in `results\<Zeitstempel>\`:
+Einkaufsliste, Bildausschnitt und Entfernung im Detail: [camera/README.md](camera/README.md#passt-das-zu-deinem-raum).
 
-- `inventory.csv`, `getprop.txt`, `services.txt`, `tv_input.txt`: Chip, Firmware, Dienste
-- `<quelle>-screencap.png`, `<quelle>-screenrecord.png`: was die Shell sieht
-- `<quelle>-surfaceflinger.txt`: Ebenen des Compositors (HDMI als `SIDEBAND`? als sicher markiert?)
-- `files\summary.json`, `files\samples.csv`, `files\thumbs\`: Ergebnisse der Test-App
+## Schnellstart
 
-## Manueller Test in der App
+**1. WLED vorbereiten:** LED-Anzahl in *Config → LED Preferences* einstellen, unter *Sync Interfaces → Realtime* „Receive UDP realtime“ aktivieren (Port 21324),
+dem ESP32 im Router eine feste IP geben.
 
-```powershell
-adb connect 192.168.1.80:5555
+**2. TV vorbereiten** (für das Einmessen per Knopf; ohne diesen Schritt geht auch die Kalibrierung von Hand):
+
+1. Entwickleroptionen einschalten: *Einstellungen → System → Info → „Android TV-Betriebssystem-Build“* siebenmal anklicken.
+2. *Entwickleroptionen → USB-Debugging* einschalten. Der TCL nimmt adb dann im Netzwerk auf Port 5555 an. IP-Adresse des TV notieren.
+3. Die Test-App bauen und installieren (siehe [Die Test-App auf dem TV](#die-test-app-auf-dem-tv)).
+4. Der Pi fragt beim ersten Mal, ob er per adb zugreifen darf: am TV „Immer zulassen“ bestätigen.
+
+**3. Pi einrichten** (einmalig, als Benutzer `ralf` auf dem Pi). Der Stand muss auf GitHub liegen:
+
+```sh
+sudo install -d -o ralf -g ralf /opt/ambicam
+git clone https://github.com/Def3nder/WLED-AmbiLight.git /opt/ambicam
+cd /opt/ambicam/camera && ./install.sh
 ```
-```powershell
-adb install -r -g probe\build\outputs\apk\debug\probe-debug.apk
-```
-```powershell
-adb shell appops set dev.ambilight.probe PROJECT_MEDIA allow
-```
 
-Die dritte Zeile erlaubt die Bildschirmaufnahme ohne Dialog, den manche
-TCL-Firmwares nicht anzeigen. Danach am TV unter Apps **AmbiLight-Test** öffnen:
+`install.sh` installiert die fehlenden Pakete, übernimmt alte Einstellungen, richtet den **Dienst `ambicam`** ein (Start beim Booten) und legt eine **eng gefasste
+sudo-Regel** an, damit Updates ohne Passwort laufen. Danach ist die Weboberfläche erreichbar: **`http://ambicam.local:8080/`**.
+(Läuft AmbiCam noch von Hand, vorher beenden: Die Kamera lässt sich nur einmal öffnen.)
 
-1. WLED-Adresse und LED-Anzahl eintragen und mit **LED-Seiten prüfen** die Zuordnung
-   kontrollieren: oben rot, rechts grün, unten blau, links gelb, LED 1–3 weiß.
-2. „Ich teste gerade“ auf die Quelle stellen, z. B. *HDMI-Eingang*.
-3. **Test starten**, zur Quelle wechseln, 30 s warten, zurück in die App.
-4. Die Tabelle zeigt je Quelle und Modus das Ergebnis, darunter das hellste
-   Vorschaubild je Modus.
+**4. Einmessen** in der Weboberfläche: LED-Anzahl und Startecke eintragen, „LED-Seiten prüfen“ (oben rot, rechts grün, unten blau, links gelb),
+dann **„Ecken automatisch erkennen“** und **„Automatisch einmessen“**, bei Bedarf **„Farben automatisch kalibrieren“**.
+Das Einmessen ist in [camera/README.md](camera/README.md#einmessen) beschrieben.
 
-Bilder, die entstehen, solange die Test-App selbst sichtbar ist, werden als
-„App-UI“ erfasst und nicht gewertet.
+**5. Home Assistant (optional):** In der Weboberfläche „MQTT aktiv“ setzen, Broker eintragen, speichern. Das Gerät **AmbiCam** erscheint von selbst.
 
-## Ergebnisse deuten
+## Funktionen
 
-| Ergebnis | Bedeutung |
-|---|---|
-| BILD SICHTBAR | mindestens die Hälfte der Bilder hatte sichtbaren Inhalt |
-| TEILWEISE | nur einzelne Bilder, oft nur Einblendungen wie Lautstärke oder Eingangsname |
-| SCHWARZ | Bilder kommen an, sind aber schwarz: Die Ebene wird ausgeblendet |
-| KEINE BILDER | der Compositor liefert gar nichts, typisch für eine Hardware-Ebene |
-
-Was daraus folgt:
-
-- **HDMI in einem App-Modus sichtbar:** Ein Android-Ambilight auf dem TV ist machbar.
-  Dieser Modus wird die Grundlage der richtigen App.
-- **HDMI nur bei `screenrecord` sichtbar:** Der Encoder-Weg funktioniert grundsätzlich.
-  Dann am Codec-Modus weiterarbeiten.
-- **HDMI überall schwarz:** Auf dem TV selbst ist HDMI nicht abgreifbar. Für HDMI-Quellen
-  bleibt der externe Weg: HDMI-Splitter → USB-Grabber → Raspberry Pi mit HyperHDR → WLED.
-
-## Ergebnis auf dem Q7C (08.12.2026)
-
-Gerät: TCL Smart TV Pro `G08`, MediaTek MT9689 (Plattform `merak`), Android 14,
-Firmware AU02. Quelle an HDMI 1: Apple TV über einen AV-Receiver.
-
-| Quelle | screencap | screencap `-s 1/2` | screenrecord | Standard | Enc-RGBA | Enc-YUV | Codec |
-|---|---|---|---|---|---|---|---|
-| Startbildschirm | sichtbar | leer | sichtbar | sichtbar | sichtbar | – | sichtbar |
-| HDMI 1 | leer | leer | schwarz | schwarz | nur TCL-Einblendung | – | nur TCL-Einblendung |
-| YouTube | sichtbar | leer | sichtbar | sichtbar | sichtbar | – | sichtbar |
-| Netflix | leer | – | – | Video schwarz | Video schwarz | – | Video schwarz |
-| Prime Video | Menü sichtbar, Video schwarz | – | – | Menü sichtbar, Video schwarz | Menü sichtbar, Video schwarz | – | Menü sichtbar, Video schwarz |
-| Disney+ | Startbild sichtbar, Video leer | – | – | Startbild sichtbar, Video schwarz | Startbild sichtbar, Video schwarz | – | Startbild sichtbar, Video schwarz |
-
-- **Das HDMI-Bild ist für Apps nicht erreichbar.** SurfaceFlinger führt es als
-  `SIDEBAND`-Ebene (3840×2160), die an jeder Bildschirmaufnahme vorbeiläuft.
-- Die TCL-eigene Option `screencap -s 1` (Video-Ebene) blockt der Dienst
-  `tcl-screencontrol-cap` mit `PERMISSION_DENIED`, auch für die adb-Shell und auch
-  auf dem Startbildschirm.
-- Es gibt einen MediaTek-Capture-Dienst (`vendor.mediatek.hardware.capture.ICapture`).
-  Er ist aber nur für Systemprozesse gedacht.
-- **Video aus TV-Apps ohne DRM** (YouTube) sieht schon der Standard-Modus. Gemessen
-  wurden nur 1–9 Bilder/s; das müsste eine richtige App noch verbessern.
-- Enc-YUV ist unbrauchbar: Der Compositor liefert RGBA statt YUV.
-- **Video aus Netflix, Prime Video und Disney+ ist in jedem Modus schwarz.** Sichtbar
-  sind nur Menüs und Startbilder. Die Apps spielen über den geschützten Videopfad ab
-  (Widevine L1). SurfaceFlinger markiert die Videoebenen als sicher, bei Netflix
-  zusätzlich als `SIDEBAND`. `screencap` liefert bei laufendem DRM-Video keine Datei.
-  Eine App auf dem Fernseher kann diese Inhalte nicht für ein Ambilight auswerten.
-
-Rohdaten: `results\run1` (Inventur und Shell-Tests), `results\run2` (Test-App),
-`results\run4` (Netflix, Prime Video, Disney+).
-
-### Messwerte der Bildverarbeitung (ohne Root)
-
-Gesucht waren zusammengefasste Messwerte nach der Entschlüsselung, wie sie Samsung
-(PPI) oder Philips (Ambilight) nutzen. Der Kopierschutz wurde dabei nicht angetastet.
-
-| Quelle | Erreichbar über adb-Shell | Ergebnis |
+| Funktion | Kurz | Details |
 |---|---|---|
-| TCL-Dienst `tcl_tv_display`: `getLocalDimmingRow/Col/Data` (Transaktion 132/133/134) | ja | 36 × 20 = 720 Zonen, aber alle Werte 0 (Startbildschirm und YouTube) |
-| MediaTek-Treiber `/sys/devices/platform/mediatek-drm-tv-kms/Localdimming/*` | nein | SELinux verweigert das Lesen |
-| MediaTek `vendor.mediatek.hardware.pq.IPq` (`dumpsys --dump`) | ja | keine Werte, nur Kopfzeile |
-| MediaTek `vendor.mediatek.hardware.capture.ICapture` (`screencap -s 1`) | nein | TCL `screencontrol` blockt mit `PERMISSION_DENIED` |
+| Entzerrung | Vier Ecken des Bildschirms im Kamerabild → ein flaches 16:9-Bild, aus dem die Randzonen der LEDs gemittelt werden | [camera/README.md](camera/README.md#einmessen) |
+| Ecken automatisch erkennen | Der TV zeigt Weiß (als **Fenster über der laufenden App**, der Film läuft weiter), die Kamera sucht die helle Fläche bei kurzer Belichtung; ohne TV-Adresse: TV aus vor heller Wand | [Eckenerkennung](camera/README.md#der-tv-bleibt-wie-er-war-eckenerkennung) |
+| Warnung „Kamera verschoben“ | Prüft alle 30 s, ob der TV noch dort ist, wo die Ecken liegen | [camera/README.md](camera/README.md#warnung-kamera-verschoben) |
+| Ein-Knopf-Einmessen | Schwarzwert, Weißabgleich und Selbsttest mit farbigen Rändern über adb; erkennt auch eine kopfüber hängende Kamera | [camera/README.md](camera/README.md#ein-knopf-alles-automatisch-empfohlen) |
+| Farben automatisch kalibrieren | 36 Referenzfarben (Graustufen, Primärfarben, Pastelle, Hauttöne) werden gezeigt, gemessen und zu einer Korrektur aus Kennlinien und Farbmatrix zusammengesetzt; der Restfehler wird ehrlich mit Auslassen je einer Farbe geschätzt | [camera/README.md](camera/README.md#farben-automatisch-kalibrieren) |
+| Belichtung und Verstärkung optimieren | Sucht Belichtungszeit und Verstärkung so, dass die Kamera ausgenutzt wird und Pastellfarben nicht in der Sättigung untergehen (per Knopf, nie von selbst) | [camera/README.md](camera/README.md#belichtung-und-verstärkung-optimieren-knopf) |
+| Farbstufen | **Farbverstärkung** (0,5 bis 4), **Sättigung** und **Vibrance** (je 0,5 bis 2,5): rein in der Software, die Kamera wird nicht verstellt | [camera/README.md](camera/README.md#farbverstärkung-sättigung-und-vibrance) |
+| Weichzeichnung | Mischt jede LED mit ihren Nachbarn entlang des Streifens; 20 logarithmische Stufen (0 = aus) | [camera/README.md](camera/README.md#weichzeichnung-über-die-leds) |
+| Glättung | Feder (wie HyperHDR), adaptiv, exponentiell oder aus; Flackerschutz; läuft in eigenem Takt | [camera/README.md](camera/README.md#glättung) |
+| Filmbalken-Erkennung | Folgt dem sichtbaren Bild bei 21:9-Filmen; Median über mehrere Sekunden, beide Seiten müssen übereinstimmen, Untertitel springen nicht | [camera/README.md](camera/README.md#filmbalken-erkennung) |
+| Schalter „AmbiCam“ | Schaltet die Kamera **ganz** ab (Strom und Wärme); Messungen schalten sie kurz selbst ein | [camera/README.md](camera/README.md#kamera-ausschalten-schalter-ambicam) |
+| Bildausrichtung | Kamera kopfüber oder gespiegelt: Haken in der Weboberfläche, die Ecken drehen sich mit | [camera/README.md](camera/README.md#kamera-über-kopf-oder-spiegelverkehrt) |
+| Der TV bleibt, wie er war | Nach dem Einmessen wird Standby, die laufende App oder der Startbildschirm wiederhergestellt | [camera/README.md](camera/README.md#der-tv-bleibt-wie-er-war-eckenerkennung) |
+| Live-Vorschau | MJPEG-Stream des Kamerabilds mit Ecken und LED-Farben, Anzeige der Bildrate und von Aussetzern | Weboberfläche |
 
-Selbst gefüllte Local-Dimming-Daten wären nur Helligkeiten der Hintergrundbeleuchtung,
-keine Farben. Ohne Root gibt dieser TV keine nutzbaren Bildmesswerte heraus.
-Rohdaten: `results\pq`.
+## Home Assistant
 
-## Bauen
+Per MQTT Discovery erscheint ein Gerät **AmbiCam** (Mosquitto-Add-on oder ein anderer Broker; `python3-paho-mqtt` ist Teil der Installation):
 
-Benötigt werden JDK 17 oder neuer sowie das Android SDK. Den Pfad zum SDK trägt man in
-`local.properties` ein (`sdk.dir=C\:/Users/<name>/AppData/Local/Android/Sdk`).
+| Bereich | Einträge |
+|---|---|
+| **Steuerung** | **AmbiCam** (Kamera an/aus), **Ambilight** (WLED-Ansteuerung an/aus), Helligkeit, Glättung (Verfahren), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, Filmbalken erkennen |
+| **Konfiguration** | Knöpfe „Automatisch einmessen“ und „Farben automatisch kalibrieren“ |
+| **Diagnose** | Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, Kamera aktiv, Kamera verschoben, WLED erreichbar, Letzter Fehler, Knopf „LED-Seiten prüfen“ |
+
+Der Schalter **AmbiCam** und der Schalter **Ambilight** sind unabhängig: „Ambilight“ steuert nur das Senden an WLED (die Kamera läuft weiter, z. B. für die Vorschau),
+„AmbiCam“ schaltet die Kamera und die Bildauswertung ganz ab. Änderungen wirken in beide Richtungen (Weboberfläche, `config.json`, Home Assistant).
+Fällt der Pi aus, zeigt Home Assistant das Gerät als „nicht verfügbar“.
+
+## Betrieb: Dienst, Updates, Sicherungen
+
+AmbiCam läuft als systemd-Dienst `ambicam` unter dem Benutzer `ralf` und startet nach jedem Neustart des Pi von selbst.
+
+| Was | Wo |
+|---|---|
+| Programm (Git-Klon) | `/opt/ambicam` (Code im Unterordner `camera/`) |
+| Einstellungen und Kalibrierung | `/var/lib/ambicam/config.json` und `config.calibration.json` (außerhalb des Repositorys: ein Update überschreibt sie **nie**) |
+| Sicherungen vor jedem Update | `/var/backups/ambicam/` (die letzten 10) |
+| Dienstdatei | `/etc/systemd/system/ambicam.service` (von `install.sh` erzeugt) |
+| sudo-Regel | `/etc/sudoers.d/ambicam` |
+
+**Update, auch aus der Ferne und ohne Passwort** (vom PC aus, nachdem du nach GitHub gepusht hast):
 
 ```powershell
-.\gradlew.bat :probe:assembleDebug :probe:testDebugUnitTest
+ssh ralf@ambicam.local "cd /opt/ambicam/camera && ./update.sh"
 ```
 
-Die APK liegt danach unter `probe\build\outputs\apk\debug\probe-debug.apk`.
+`update.sh` prüft, dass nichts Lokales im Weg ist, holt `main` per Fast-Forward, **prüft den neuen Stand, bevor der Dienst angefasst wird**, sichert die
+Einstellungen, startet neu, prüft die Weboberfläche und **geht bei einem Fehlstart automatisch auf den vorherigen Stand zurück**.
+Optionen: `FORCE=1` (auch ohne Neues neu starten), `RUN_TESTS=1` (vorher die Testsuite laufen lassen, dauert auf dem Pi mehrere Minuten).
+Hat sich `install.sh` oder die Paketliste geändert, weist das Update darauf hin: dann einmal `./install.sh` (mit sudo-Passwort).
 
-## Aufbau
+**Die sudo-Regel** erlaubt `ralf` ausschließlich diese drei Befehle ohne Passwort:
 
 ```
-probe/src/main/kotlin/dev/ambilight/probe/
-  core/            plattformunabhängig, mit Unit-Tests: Randzonen, LED-Zuordnung,
-                   Bildanalyse, YUV→RGB, WLED-Pakete (DRGB/DNRGB)
-  CaptureModes.kt  die vier Aufnahmewege
-  ProbeService.kt  Vordergrunddienst: eine VirtualDisplay, Modi im Wechsel
-  ResultStore.kt   summary.json, samples.csv, Vorschaubilder
-  MainActivity.kt  Bedienung per Fernbedienung, Steuerung per adb
-tools/probe.ps1    automatischer Test per adb
+ralf ALL=(root) NOPASSWD: /usr/bin/systemctl start ambicam, /usr/bin/systemctl stop ambicam, /usr/bin/systemctl restart ambicam
 ```
 
-Die Teile in `core/` sind so geschrieben, dass sie in die spätere Ambilight-App
-übernommen werden können.
+Kein `ALL`, keine Jokerzeichen, kein `apt`, keine Shell. Sie wird vor dem Einspielen mit `visudo -c` geprüft. Pakete installieren darf `ralf` ohne Passwort bewusst
+nicht (das wäre gleichbedeutend mit root). Weglassen: `SUDOERS=0 ./install.sh`; entfernen: `sudo rm /etc/sudoers.d/ambicam`.
 
-## Datenschutz
+Nützliche Befehle:
 
-Die App sendet nur Farbwerte per UDP an die eingetragene WLED-Adresse. Vorschaubilder
-und Messwerte bleiben im App-Ordner auf dem Fernseher bzw. in `results\` auf dem PC.
-`results\` ist in `.gitignore` eingetragen.
+```sh
+systemctl status ambicam            # läuft er?
+journalctl -u ambicam -f            # Protokoll mitlesen
+sudo systemctl restart ambicam      # neu starten
+sudo systemctl disable --now ambicam   # nicht mehr beim Start, und jetzt stoppen
+```
+
+Mehr dazu (Wiederherstellung, Handbetrieb zum Ausprobieren): [camera/README.md](camera/README.md#raspberry-pi-einrichten-installsh-und-updatesh).
+
+## Die Test-App auf dem TV
+
+Ordner `probe/` (Paketname `dev.ambilight.probe`, App-Name „AmbiLight-Test“, Version 0.2.0). Die App hat **keine eigene Oberfläche, keinen Netzwerkzugriff und keine Aufnahme-Rechte**.
+Sie zeigt nur Testbilder, und der Pi startet sie per adb:
+
+| Aufruf (adb) | Wirkung |
+|---|---|
+| `am start -n dev.ambilight.probe/.PatternActivity --ei pattern 0 --ez caption false` | Vollbild: 0 weiß, 1 schwarz, 2 farbige Ränder (oben rot, rechts grün, unten blau, links gelb) |
+| `am start -n dev.ambilight.probe/.PatternActivity --ei color 16711680` | Vollbild in einer Farbe (`0xRRGGBB` als Dezimalzahl; hier Rot) |
+| `am start-foreground-service -n dev.ambilight.probe/.OverlayService --ei pattern 0` | dasselbe als **Fenster über der laufenden App** (optional `--ei timeout <s>`, Standard 60) |
+| `am start-foreground-service -n dev.ambilight.probe/.OverlayService --ez hide true` | Fenster entfernen |
+
+Von Hand mit der Fernbedienung: Das Vollbild-Testbild wechselt mit ◀ ▶, „Zurück“ beendet es.
+
+**Fenster über der App.** Es bleibt weder fokussiert noch bedienbar; die App darunter (Netflix, YouTube, auch ein Bildschirmschoner) läuft einfach weiter. Gemessen am TCL:
+Das Fenster ist zu höchstens **80 % deckend** (Android begrenzt die Deckkraft solcher Fenster; Weiß wird 204 statt 255). Das genügt zum **Finden des hellen Bildschirms**
+(Ecken erkennen, an einem laufenden Netflix-Film bestätigt), nicht zum Messen von Schwarz und Farben: Diese Messungen benutzen das deckende Vollbild. Ein berührbares,
+voll deckendes Fenster beendete auf diesem TV einen laufenden Bildschirmschoner und wurde deshalb verworfen. Das Fenster entfernt sich nach einer Minute von selbst,
+falls der Pi mitten in der Messung ausfällt; solange gemessen wird, frischt der Pi es alle 20 Sekunden auf.
+Die Berechtigung „Über anderen Apps anzeigen“ erteilt AmbiCam beim ersten Mal selbst (`appops set dev.ambilight.probe SYSTEM_ALERT_WINDOW allow`).
+
+**Was der TV nicht kann:** Ein **Bildschirmschoner lässt sich ohne Root nicht neu starten** (`cmd dreams` meldet „Must be root“). Im Vollbild-Rückfall bleibt der TV deshalb auf dem
+Startbildschirm; der Bildschirmschoner kommt nach der Leerlaufzeit von selbst. **Netflix und Prime Video** starten nach dem Vollbild auf ihrer Startseite und spielen nicht weiter,
+YouTube schon. Das Fenster vermeidet das für die Eckenerkennung.
+
+**Bauen und installieren** (JDK 17 oder neuer, Android SDK; den Pfad trägt man in `local.properties` ein: `sdk.dir=C\:/Users/<name>/AppData/Local/Android/Sdk`):
+
+```powershell
+.\gradlew.bat :probe:assembleDebug
+adb connect 192.168.1.77:5555
+adb install -r probe\build\outputs\apk\debug\probe-debug.apk
+```
+
+Da die App keinen Starter hat, erscheint sie nicht im Launcher; der Pi findet sie über den Paketnamen. Sie wird nur gebraucht, wenn das Einmessen per adb genutzt wird.
+
+## Fehlersuche
+
+| Beobachtung | Ursache und Abhilfe |
+|---|---|
+| Dienst startet nicht, „Keine Raspberry-Pi-Kamera gefunden“ | Kamerakabel an beiden Enden prüfen (Pi 5: 22-Pin-Adapter), Pi stromlos stecken; `rpicam-hello --list-cameras`. Der Dienst probiert es 10-mal und gibt dann auf |
+| Dienst läuft, aber die Weboberfläche antwortet nicht | `journalctl -u ambicam -n 50`; Läuft noch ein Handstart? Die Kamera lässt sich nur einmal öffnen |
+| „Corrupt JPEG data“ im Protokoll (USB-Webcam) | gestörte USB-Verbindung: direkt am Pi, kurzes Kabel, kleinere Auflösung, Format YUYV; AmbiCam filtert die Zeile und zählt sie in der Weboberfläche |
+| Vorschau ruckelt | die Kopfzeile zeigt Bildrate und Aussetzer: „Kamera ruckelt“ = Kamera oder USB-Verbindung; gleichmäßige Rate = Netzwerk zum Browser |
+| Einmessen: „TV per adb nicht erreichbar“ / „unauthorized“ | USB-Debugging am TV, IP-Adresse in den Einstellungen; die Abfrage „USB-Debugging zulassen?“ am TV mit „Immer zulassen“ bestätigen (Dienst läuft als `ralf`, der Schlüssel liegt in `~ralf/.android`) |
+| „Die Test-App … ist nicht installiert“ | APK installieren (siehe oben) |
+| Eckenerkennung: „Weiße Fläche nicht gefunden“ | im Log steht der Grund; im Zweifel in den Einstellungen den Haken „Eckenerkennung als Fenster über der laufenden App“ ausschalten (dann Vollbild) |
+| LEDs sitzen auf der falschen Seite | „LED-Seiten prüfen“ und Startecke, Richtung, Versatz einstellen; bei kopfüber hängender Kamera „Kamera hängt kopfüber“ |
+| Update schlägt fehl | `update.sh` sagt, ob zurückgenommen wurde und wo die Sicherung liegt; Ursache `journalctl -u ambicam -n 50` |
+
+## Tests
+
+Rund 480 automatische Python-Tests (ohne Kamera, ohne TV, ohne Pi) und der Build der Test-App. Aufruf im Ordner `camera/`:
+
+```powershell
+python -m unittest discover -s tests
+```
+
+Die Tests laufen am PC mit Python 3.12 und mit `paho-mqtt` 1.6 und 2.1 (den Versionen, die die beiden aktuellen Raspberry-Pi-OS-Ausgaben mitbringen). Ohne `paho-mqtt` werden die Home-Assistant-Tests übersprungen,
+mit `AMBICAM_SKIP_DEPLOY_TESTS=1` die langsamen Skript-Tests. Worauf sie sich stützen:
+
+- **Simulation statt Hardware:** ein simulierter Raum mit TV (Perspektive, Rauschen, Störobjekte), eine Kamera, die Farben verfälscht, ein Ersatz-TV, ein Ersatz-`adb`, ein Test-MQTT-Broker.
+- **Die Skripte laufen echt:** `install.sh` und `update.sh` werden in einer Sandbox mit einem echten Git-Repository ausgeführt; `sudo`, `systemctl`, `apt-get`, `visudo` sind Attrappen, die protokollieren.
+- **Mutationstest:** Zu den neueren Funktionen wurden absichtlich Fehler eingebaut (z. B. „sudo-Regel erlaubt alles“, „Update ohne Rückfall“), um zu sehen, ob die Tests sie bemerken; Lücken wurden danach geschlossen.
+- **Am echten TV geprüft:** das Lesen des Zustands (Standby, Bildschirmschoner, App im Vordergrund), das Fenster über dem Bildschirmschoner und die Messung der Deckkraft aller Testbilder.
+
+```powershell
+.\gradlew.bat :probe:assembleDebug :probe:lintDebug
+```
+
+## Aufbau des Repositorys
+
+```
+camera/                     AmbiCam (Python): läuft auf dem Raspberry Pi
+  ambicam/                  das Programm (Pipeline, Kamera-Quellen, Kalibrierung, Weboberfläche, Home Assistant)
+  deploy/apt-packages.txt   Paketliste für install.sh
+  install.sh, update.sh     Einrichtung und Update des Dienstes auf dem Pi
+  tests/                    automatische Tests
+  config.example.json       alle Einstellungen mit Vorgaben
+  README.md                 ausführliche Anleitung
+probe/                      Test-App für den TV (Kotlin): PatternActivity, OverlayService
+gradle/, gradlew*, *.kts    Gradle-Wrapper und Build der Test-App
+Raspberry Pi Gehäuse/       3D-Druck-Dateien (Pi-Gehäuse, Kamerahalter)
+.gitattributes              Shell-Skripte immer mit LF
+```
+
+Nicht im Repository: `camera/config.json`, `camera/config.calibration.json` (enthalten Adressen und eventuell Zugangsdaten), `results/` (frühere Messungen mit Bildschirmfotos).
+
+## Sicherheit und Datenschutz
+
+- **Alles bleibt im Haus.** Die Kamera zeigt auf die TV-Wand; Bilder werden weder gespeichert noch verschickt. Nach außen gehen nur Farbwerte an WLED und Messwerte an Home Assistant.
+- **Weboberfläche:** lauscht auf Port 8080 im Heimnetz. Mit `web_token` in den Einstellungen verlangt sie ein Zugangs-Token. Nicht ins Internet freigeben.
+- **MQTT-Passwort:** steht nur auf dem Pi in `config.json`; die Weboberfläche zeigt es nie an (leeres Feld beim Speichern lässt es unverändert).
+- **adb:** Mit der Freigabe am TV kann der Pi den Fernseher fernsteuern. Ohne TV-Adresse in den Einstellungen bleibt die Funktion aus.
+- **sudo:** nur die drei Dienst-Befehle (siehe oben). Der Dienst läuft als normaler Benutzer mit `NoNewPrivileges`.
+- **Kopierschutz:** Es wird nichts umgangen. Die Kamera filmt das Panel, nicht das Videosignal.
+
+## Stand und Grenzen
+
+**An der echten Hardware bestätigt:**
+
+- Kamera-Weg mit **USB-Webcam (Logitech C310)** am Pi: Betrieb von Hand, Weboberfläche, Home-Assistant-Anbindung mit allen Einträgen.
+- **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm („TV zeigt Weiß, kurze Belichtung 1/2000 s“).
+- Lesen des TV-Zustands, Fenster über dem Bildschirmschoner (er läuft weiter), Wiederherstellung von Standby und YouTube im Vollbild.
+
+**Noch nicht an der echten Hardware geprüft:**
+
+- die **Pi Camera Module 3** (der Code ist nur gegen eine Attrappe getestet) und das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“
+- `install.sh` und `update.sh` **auf einem echten Pi** (nur in der Sandbox)
+- Farbtreue, Spiegelungen und Verzögerung im Wohnzimmer; wie viel die Farbkalibrierung an der echten Kamera bringt (im Simulator sinkt der Farbfehler von ΔE 7,1 auf 0,7, ein Bestwert)
+- das Fenster über **Prime Video und Disney+** (Netflix ist bestätigt) und die verschlankte Test-App 0.2.0 auf dem TV (installiert ist noch die Vorgängerversion mit denselben Testbildern)
+- die Python-Version auf dem Pi: getestet ist mit Python 3.12 am PC, Raspberry Pi OS bringt meines Wissens 3.11 mit
+- wie viel Strom und Wärme das Abschalten der Kamera spart (nicht gemessen)
+
+**Bekannte Grenzen:** Reflexe im Bildschirm (Lampen, Fenster) verfälschen dunkle Szenen etwas; die Kette Kamera → Pi → WLAN → LED hat eine Verzögerung, die ich nicht gemessen habe (geschätzt 60 bis 120 ms);
+Netflix und Prime starten nach den Vollbild-Messungen neu, das Fenster der Eckenerkennung vermeidet das; ein Bildschirmschoner kommt nach einem Vollbild-Test erst nach der Leerlaufzeit zurück.
 
 ## Herkunft
 
-Das Konzept (Randzonen, Letterbox-Erkennung, WLED-Realtime) ist an
-[quiet-ambilight](https://github.com/charlyschulte/quiet-ambilight) (MIT) angelehnt.
-Der Code hier ist neu geschrieben.
+Das Konzept (Randzonen, Filmbalken-Erkennung, WLED-Realtime) ist an [quiet-ambilight](https://github.com/charlyschulte/quiet-ambilight) (MIT) angelehnt;
+als Vergleich für Glättung und Home-Assistant-Anbindung diente [HyperHDR](https://github.com/awawa-dev/HyperHDR). Der Code hier ist neu geschrieben.
