@@ -29,7 +29,8 @@ CALIBRATION_KEYS = ("corners", "black_level_rgb", "white_gains_rgb", "colour_gai
 
 @dataclass
 class Config:
-    enabled: bool = True
+    enabled: bool = True  # "Ambilight": send the colors to the WLED strip
+    camera_enabled: bool = True  # "AmbiCam": the camera and the picture analysis; off = the camera is switched off completely
 
     # WLED
     wled_host: str = ""
@@ -48,10 +49,13 @@ class Config:
     depth_percent: float = 12.0
     inset_percent: float = 1.5
     letterbox: bool = True
+    letterbox_delay_s: float = 3.0  # inertia of the film-bar detection: seconds of evidence before bars change
 
     # colors
     brightness: float = 0.8
     saturation: float = 1.25
+    color_gain: float = 1.0  # plain multiplier on the colors (software, not the camera); 1 = unchanged
+    vibrance: float = 1.0  # like saturation, but pale colors gain more than vivid ones; 1 = off
     led_blur: int = 0  # soften along the strip: level 0..20 (0 = off), logarithmic, see colors.blur_sigma
     black_threshold: float = 12.0
     black_level_rgb: list = field(default_factory=lambda: [0.0, 0.0, 0.0])
@@ -87,6 +91,7 @@ class Config:
     adb_path: str = "adb"
     calibration_settle_s: float = 1.5  # wait after switching the test picture
     tv_wake_wait_s: float = 8.0  # wait after waking the TV from standby before the first picture
+    tv_overlay: bool = True  # test pictures as a window above the running app (it keeps playing); off = full-screen picture
 
     # orientation of the camera picture (software, for every camera). A camera that hangs upside down needs both.
     flip_horizontal: bool = False  # left <-> right

@@ -59,7 +59,8 @@
   <span class="chip bad" id="drift" hidden title="Der ausgeschaltete TV liegt nicht mehr dort, wo die Ecken sind">Kamera verschoben? Neu einmessen</span>
   <span class="chip bad" id="err" hidden></span>
   <span class="spacer"></span>
-  <label class="check"><input type="checkbox" id="enabled"> Ambilight an</label>
+  <label class="check" title="Aus = die Kamera ist ganz abgeschaltet (kein Bild, kaum Last). Messungen schalten sie kurz selbst ein."><input type="checkbox" id="cameraEnabled"> AmbiCam (Kamera) an</label>
+  <label class="check" title="Aus = nichts wird an den WLED-Streifen gesendet. Die Kamera läuft weiter, solange AmbiCam an ist."><input type="checkbox" id="enabled"> Ambilight an</label>
 </header>
 <main>
   <div>
@@ -158,7 +159,26 @@
         </fieldset>
         <fieldset><legend>Farben</legend>
           <label>Helligkeit (0–1)<input name="brightness" type="number" step="0.05" min="0" max="1"></label>
-          <label>Sättigung (1 = unverändert)<input name="saturation" type="number" step="0.05" min="0" max="3"></label>
+          <label>Sättigung (1 = unverändert, 0,5 bis 2,5)<input name="saturation" type="number" step="0.1" min="0.5" max="2.5"></label>
+          <label>Trägheit der Filmbalken-Erkennung (Sekunden)<input name="letterbox_delay_s" type="number" step="0.5" min="0" max="20"></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            So lange muss ein Bild gleich bleiben, bevor schwarze Balken gesetzt, geändert oder entfernt werden (Standard 3 s).
+            Untertitel, Blitze und kurze dunkle Szenen ändern die Balken nicht, auch nicht bei Szenenwechseln. Größer = ruhiger,
+            aber Balken folgen einem Wechsel zwischen Film und Werbung später. Es gelten nur Balken, die oben <i>und</i> unten
+            (bzw. links <i>und</i> rechts) gleich breit sind.</div>
+          <label>Farbverstärkung / Gain (1 = unverändert, 0,5 bis 4)<input name="color_gain" type="number" step="0.1" min="0.5" max="4"></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Macht die erkannten Farben heller und kräftiger, <b>nur in der Software</b>: Die Kamera wird dabei nicht verstellt
+            (anders als Belichtung und Verstärkung unter „Kamera“). Der Wert ist ein einfacher Faktor auf die Farben; was dadurch
+            über das Maximum käme, wird als Ganzes zurückgenommen, damit der Farbton erhalten bleibt und nichts weiß ausbleicht.
+            Weiß und helle Farben sind ohnehin schon am Maximum. Gewinnen tun vor allem mittlere und dunkle Farben.
+            Die Reihenfolge ist: Farbprofil, Farbverstärkung, Sättigung, Vibrance.</div>
+          <label>Vibrance (1 = aus, 0,5 bis 2,5)<input name="vibrance" type="number" step="0.1" min="0.5" max="2.5"></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Wie die Sättigung, aber gewichtet: <b>blasse</b> Farben (Pastelltöne) werden stark verstärkt, schon kräftige Farben
+            kaum, reine Farben gar nicht. Über 1 bekommen Pastelle mehr Farbe, ohne dass alles grell wird; unter 1 verblassen zuerst die blassen
+            Farben. Es zählt nur, wie kräftig eine Farbe ist, nicht ihr Farbton: Mittelkräftige Töne wie Haut ändern sich auch, nur weniger
+            als Pastelle. Wirkt zusätzlich zur Sättigung. Graue und weiße Bereiche bleiben grau und weiß.</div>
           <label>Weichzeichnung über die LEDs<select name="led_blur"><option value="0">Stufe 0 – aus</option><option value="1">Stufe 1 – 0,4 LEDs</option><option value="2">Stufe 2 – 0,5 LEDs</option><option value="3">Stufe 3 – 0,6 LEDs</option><option value="4">Stufe 4 – 0,7 LEDs</option><option value="5">Stufe 5 – 0,9 LEDs</option><option value="6">Stufe 6 – 1,1 LEDs</option><option value="7">Stufe 7 – 1,4 LEDs</option><option value="8">Stufe 8 – 1,7 LEDs</option><option value="9">Stufe 9 – 2,1 LEDs</option><option value="10">Stufe 10 – 2,6 LEDs</option><option value="11">Stufe 11 – 3,1 LEDs</option><option value="12">Stufe 12 – 3,9 LEDs</option><option value="13">Stufe 13 – 4,7 LEDs</option><option value="14">Stufe 14 – 5,8 LEDs</option><option value="15">Stufe 15 – 7,1 LEDs</option><option value="16">Stufe 16 – 8,8 LEDs</option><option value="17">Stufe 17 – 10,8 LEDs</option><option value="18">Stufe 18 – 13,2 LEDs</option><option value="19">Stufe 19 – 16,3 LEDs</option><option value="20">Stufe 20 – 20,0 LEDs</option></select></label>
           <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
             Mischt jede LED mit ihren Nachbarn entlang des Streifens (Gauß-Weichzeichner, Wert = Breite in LEDs).
@@ -185,6 +205,13 @@
           <label>TV-Adresse für adb<input name="tv_adb_host" placeholder="192.168.1.77"></label>
           <label>Wartezeit je Testbild (s)<input name="calibration_settle_s" type="number" step="0.5" min="0.5" max="10"></label>
           <label>Wartezeit nach dem Einschalten des TV (s)<input name="tv_wake_wait_s" type="number" step="1" min="0" max="60"></label>
+          <label class="check"><input type="checkbox" name="tv_overlay"> Eckenerkennung als Fenster über der laufenden App zeigen</label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Empfohlen: Für „Ecken automatisch erkennen“ erscheint das weiße Bild als Fenster über der App im Vordergrund. Netflix, Prime, YouTube und auch der
+            Bildschirmschoner laufen einfach weiter und sind danach unverändert da. Das Fenster ist zu 80 % deckend, das genügt zum Finden des hellen Bildschirms.
+            Alle anderen Messungen (Schwarzwert, Weißabgleich, Farben) brauchen ein deckendes Bild und zeigen es im Vollbild: Die App darunter wird dabei angehalten
+            (Netflix und Prime starten danach neu, der Bildschirmschoner kommt nicht zurück). Klappt das Fenster auf dem TV nicht (Berechtigung fehlt, alte Test-App),
+            nimmt AmbiCam automatisch das Vollbild und schreibt den Grund ins Protokoll.</div>
           <label class="check"><input type="checkbox" name="drift_check"> Warnen, wenn die Kamera verschoben wurde</label>
           <label>Toleranz (% der TV-Breite)<input name="drift_tolerance_percent" type="number" step="0.5" min="0.5" max="20"></label>
         </fieldset>
@@ -276,6 +303,7 @@ function fillForm(cfg) {
     else el.value = String(cfg[el.name]);
   }
   $("#enabled").checked = cfg.enabled;
+  $("#cameraEnabled").checked = cfg.camera_enabled;
   setColourGains(cfg.colour_gains);
   passwordHint(cfg.mqtt_password_set);
   showModeFields();
@@ -322,6 +350,7 @@ $("#upsideDown").onclick = async () => {
   } catch (e) { say(e.message, "err"); }
 };
 $("#enabled").onchange = (e) => api("/api/config", {enabled: e.target.checked}).catch((err) => say(err.message, "err"));
+$("#cameraEnabled").onchange = (e) => api("/api/config", {camera_enabled: e.target.checked}).catch((err) => say(err.message, "err"));
 
 // --- corners (kept in camera pixels, so zoom and layout changes do not matter) -----
 const names = ["oben links", "oben rechts", "unten rechts", "unten links"];
@@ -602,8 +631,9 @@ async function poll() {
     status = await api("/api/status");
     const tm = status.timing || {fps: 0, median_ms: 0, max_gap_ms: 0, stalls: 0};
     const stutter = tm.stalls > 0 && tm.max_gap_ms > 200;  // a pause of the camera of a fifth of a second or more
-    $("#fps").textContent = stutter ? `Kamera ruckelt: Pause bis ${tm.max_gap_ms.toFixed(0)} ms` : `${tm.fps.toFixed(0)} B/s · ${status.stats.process_ms.toFixed(1)} ms`;
-    $("#fps").className = "chip" + (stutter ? " bad" : "");
+    const camOff = status.camera_on === false;  // the ambilight is off: the camera is switched off completely
+    $("#fps").textContent = camOff ? "Kamera aus (AmbiCam aus)" : stutter ? `Kamera ruckelt: Pause bis ${tm.max_gap_ms.toFixed(0)} ms` : `${tm.fps.toFixed(0)} B/s · ${status.stats.process_ms.toFixed(1)} ms`;
+    $("#fps").className = "chip" + (stutter && !camOff ? " bad" : "");
     $("#fps").title = `Kamera: ${tm.fps} Bilder/s (üblicher Abstand ${tm.median_ms} ms), längste Pause ${tm.max_gap_ms} ms, ` +
       `${tm.stalls} Aussetzer in den letzten 5 s. Verarbeitung je Bild: ${status.stats.process_ms.toFixed(1)} ms.`;
     const w = $("#wled");

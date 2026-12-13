@@ -86,7 +86,7 @@ class PatternActivity : Activity() {
     }
 }
 
-private class PatternView(context: Context) : View(context) {
+internal class PatternView(context: Context) : View(context) {
     var pattern = 0
         private set
     private var captionUntil = 0L

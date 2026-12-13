@@ -32,9 +32,16 @@ class ColorPipeline:
     1. with a color profile (from the automatic color calibration): camera colors are mapped to
        the colors the TV was sending; without one: black level is subtracted and the white
        balance gains applied (both measured on the TV),
+    1b. color gain: a plain multiplier on the colors (software only, the camera is not touched) for a camera that
+       sees the screen dark and dull. Colors that would exceed 255 are scaled back as a whole, so they keep their
+       hue instead of turning white,
     2. saturation is raised a little, because the camera sees the screen slightly washed out
        (set it to about 1.0 when a color profile is active),
-    3. zones below the black threshold go dark.
+    3. vibrance: like saturation, but weighted: pale colors are changed a lot, colors that are already vivid
+       hardly at all. Above 1 pastels gain color without the strong colors turning garish; below 1
+       the pale colors fade first and strong ones stay. (It looks only at how vivid a color is, not at its hue:
+       medium-vivid colors such as skin tones are changed too, just less than pastels.)
+    4. zones below the black threshold go dark.
     """
 
     def __init__(
@@ -44,12 +51,16 @@ class ColorPipeline:
         saturation: float = 1.2,
         black_threshold: float = 12.0,
         profile: ColorProfile | None = None,
+        vibrance: float = 1.0,
+        gain: float = 1.0,
     ) -> None:
         self.black = np.asarray(black_rgb, dtype=np.float64)
         self.gains = np.asarray(gains_rgb, dtype=np.float64)
         self.saturation = float(saturation)
         self.black_threshold = float(black_threshold)
         self.profile = profile
+        self.vibrance = float(vibrance)
+        self.gain = float(gain)
 
     def correct(self, rgb: np.ndarray) -> np.ndarray:
         """Float RGB 0..255 per zone/LED."""
@@ -58,15 +69,29 @@ class ColorPipeline:
         else:
             x = (np.asarray(rgb, dtype=np.float64) - self.black) * self.gains
             np.clip(x, 0.0, 255.0, out=x)
+        if self.gain != 1.0 and len(x):
+            x = x * self.gain
+            peak = x.max(axis=1)
+            over = peak > 255.0
+            x[over] *= (255.0 / peak[over])[:, None]  # keep the hue: scale the whole color back instead of clipping channels
         if self.saturation != 1.0 and len(x):
             luma = x @ LUMA
             x = luma[:, None] + (x - luma[:, None]) * self.saturation
             np.clip(x, 0.0, 255.0, out=x)
+        if self.vibrance != 1.0 and len(x):
+            peak = x.max(axis=1)
+            vividness = np.where(peak > 0, (peak - x.min(axis=1)) / np.maximum(peak, 1e-9), 0.0)  # 0 = gray, 1 = pure color
+            factor = 1.0 + (self.vibrance - 1.0) * (1.0 - vividness)
+            luma = x @ LUMA
+            x = np.clip(luma[:, None] + (x - luma[:, None]) * factor[:, None], 0.0, 255.0)
         if len(x):
             x[x.max(axis=1) < self.black_threshold] = 0.0
         return x
 
 
+SATURATION_MIN, SATURATION_MAX = 0.5, 2.5  # the range of the slider in Home Assistant (steps of 0.1)
+VIBRANCE_MIN, VIBRANCE_MAX = 0.5, 2.5      # the same for vibrance
+GAIN_MIN, GAIN_MAX = 0.5, 4.0              # color gain (steps of 0.1)
 BLUR_LEVELS = 20        # 1..20 are blur strengths, 0 = off
 BLUR_MIN_SIGMA = 0.4    # level 1, in LEDs
 BLUR_MAX_SIGMA = 20.0   # level 20

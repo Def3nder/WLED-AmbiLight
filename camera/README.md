@@ -494,6 +494,133 @@ Für alle Verfahren gilt:
 Liefert die Kamera 2 s lang keine Farben, hört AmbiCam auf zu senden, und WLED kehrt
 zu seinem eigenen Effekt zurück.
 
+## Filmbalken-Erkennung
+
+Bei Filmen im Breitbildformat (z. B. 21:9) mit schwarzen Balken oben und unten folgen die LEDs dem **sichtbaren Bild**
+statt den Balken. Ein- und ausschalten lässt sich das mit „Filmbalken erkennen“ (auch in Home Assistant).
+Wichtig ist, dass die Erkennung **nicht springt**: Ein falscher Wechsel fällt sofort auf, etwa wenn die LEDs
+unten plötzlich hell werden und kurz darauf wieder dunkel. Deshalb entscheidet sie langsam und nach mehreren Regeln:
+
+- **Nie nach einem einzelnen Bild.** Gerechnet wird mit den Helligkeitsprofilen der letzten Sekunden, und zwar mit dem
+  **Median**. Etwas, das weniger als die Hälfte des Fensters dauert, kann eine Balkenkante nicht verschieben: Blitze,
+  kurze dunkle Szenen, Szenenwechsel, ein kurzer Schnitt ohne Balken.
+- **Ein Prozent-Wert statt des hellsten Pixels.** Eine Zeile zählt erst als Bild, wenn ein größerer Teil davon hell ist.
+  Rauschen und einzelne helle Punkte in den Balken zählen nicht.
+- **Beide Seiten müssen übereinstimmen.** Balken werden nur gesetzt oder entfernt, wenn oben **und** unten (bzw.
+  links **und** rechts) gleich viel dafür spricht. **Untertitel** im unteren Balken oder ein dunkler oberer Bildteil sind
+  einseitig und ändern nichts. Das war die häufigste Ursache für das Springen.
+- **Nur wirklich schwarze Balken.** Der dunkle Teil einer dunklen Szene wird nicht zum Balken.
+- **Stabil und mit Sperre.** Eine Änderung muss danach noch ein Drittel der Trägheit lang gleich bleiben, Änderungen
+  von weniger als zwei Zeilen werden ignoriert, und nach einer Änderung ist die Erkennung für die Dauer der Trägheit gesperrt.
+- **Ganz dunkles Bild:** Der letzte Stand bleibt.
+
+**Trägheit (Sekunden)** (Standard 3) ist der einzige Regler: die Länge des Zeitfensters. Mit 3 Sekunden dauert es nach einem Wechsel
+(Film beginnt, Werbung beginnt) etwa 2,5 Sekunden, bis die Balken folgen. Größere Werte sind ruhiger, aber später. 0 entscheidet
+nach wenigen Bildern. Sie steht in der Weboberfläche unter „Farben“ („Trägheit der Filmbalken-Erkennung“).
+
+Grenzen: Ein Film mit **ungleich breiten** Balken oben und unten wird nicht erkannt. Ein sehr dunkler Film, dessen Balken sich vom Bild kaum
+unterscheiden, bleibt beim letzten Stand. Und zum Beginn eines Films dauert es einige Sekunden, bis die Balken gesetzt sind.
+
+## Farbverstärkung, Sättigung und Vibrance
+
+Drei Regler machen die Farben kräftiger. Sie wirken **nur in der Software** auf die erkannten Farben und
+verstellen die Kamera nicht (Belichtung und Verstärkung der Kamera stehen unter „Kamera“).
+
+- **Farbverstärkung** (Gain, Standard 1,0, Bereich 0,5 bis 4) ist ein einfacher Faktor auf die Farben. Sie hilft,
+  wenn die Kamera den Bildschirm insgesamt dunkel und gedämpft sieht: 2,0 verdoppelt die Helligkeit der Farben.
+  Was dadurch über das Maximum käme, wird **als Ganzes** zurückgenommen, damit der Farbton bleibt und nichts
+  weiß ausbleicht (ein Orange wird nicht gelb oder weiß). Weiß und schon helle Farben sind am Maximum und
+  gewinnen deshalb wenig, die mittleren und dunklen Farben gewinnen am meisten. Wer das gesamte Licht der LEDs
+  heller will, nimmt dafür die **Helligkeit**. Die Farbverstärkung ändert dagegen das Verhältnis von dunklen zu
+  hellen Farben.
+- **Sättigung** (Standard 1,25, Bereich 0,5 bis 2,5) wirkt auf alle Farben gleich stark. Sie gleicht eine
+  Kamera aus, die den Bildschirm etwas blass sieht. Mit einem Farbprofil sollte sie bei etwa 1,0 liegen.
+- **Vibrance** (Standard 1,0 = aus, Bereich 0,5 bis 2,5) ist eine **gewichtete** Sättigung: Blasse Farben
+  wie Pastelltöne ändern sich stark, schon kräftige Farben kaum und reine Farben gar nicht. Über 1 bekommen Pastelle
+  mehr Farbe, ohne dass alles grell wird. Unter 1 verblassen zuerst die blassen Farben, kräftige bleiben.
+  Graue und weiße Bereiche bleiben immer grau und weiß.
+
+Die Reihenfolge ist: Farbprofil (falls vorhanden), Farbverstärkung, Sättigung, Vibrance. Danach folgen
+die Weichzeichnung und die zeitliche Glättung. In Home Assistant stehen alle drei Regler unter „Steuerung“.
+Vibrance schaut nur darauf, **wie kräftig** eine Farbe ist, nicht auf den Farbton: Mittelkräftige Töne
+wie Haut ändern sich also auch, nur weniger als Pastelle. Wirkt Haut zu rot, die Vibrance senken oder die Sättigung reduzieren.
+
+## Der TV bleibt, wie er war (Eckenerkennung)
+
+Für **„Ecken automatisch erkennen“** zeigt AmbiCam das weiße Testbild **als Fenster über der laufenden App**, nicht als eigene Seite.
+Die App darunter behält den Fokus und merkt nichts: **Netflix, Prime Video und YouTube spielen weiter**, ein **Bildschirmschoner läuft weiter**,
+und danach verschwindet das Fenster einfach wieder. Weder der Startbildschirm noch irgendeine App wird neu gestartet.
+
+| Vorher | Während der Eckenerkennung | Nachher |
+|---|---|---|
+| eine App läuft (Netflix, Prime, YouTube, …) | weißes Fenster darüber, die App läuft darunter weiter | die App läuft unverändert weiter |
+| Bildschirmschoner | weißes Fenster darüber, der Bildschirmschoner läuft weiter | der Bildschirmschoner läuft unverändert weiter |
+| Startbildschirm | weißes Fenster darüber | Startbildschirm |
+| Standby | wird aufgeweckt, weißes Fenster | wieder Standby |
+
+**Am TCL gemessen** (Bildschirmschoner, Startbildschirm): Der Bildschirmschoner lief zehn Sekunden lang weiter und war danach unverändert da.
+Mit Netflix und Prime Video ist das **noch nicht an einem laufenden Film geprüft**. Dass sie weiterlaufen, folgt aus dem Prinzip (die App behält den Fokus), die
+Sichtbarkeit über geschütztem Video habe ich nicht gesehen.
+
+Die Grenzen, an denen ich das ausprobiert habe:
+
+- **Das Fenster ist nur zu 80 % deckend.** Android begrenzt die Deckkraft eines Fensters über einer fremden App, solange es nicht berührbar ist: Weiß wird 204 statt 255
+  (gemessen). Darunter scheint also noch ein Fünftel des Bildes durch. Zum **Finden des hellen Bildschirms** reicht das völlig, denn der Raum ist dunkler als das Panel.
+  Zum Messen von Schwarz, Weißabgleich und Farben **reicht es nicht**: Diese Messungen (Schwarzwert, Weißabgleich, Einmessen, Optimieren, Farben kalibrieren,
+  Klick auf eine Farbzeile) benutzen deshalb weiter das **Vollbild** (siehe unten).
+- **Ein voll deckendes Fenster habe ich verworfen.** Als berührbares Fenster wäre es zwar 100 % deckend (255 gemessen), aber auf dem TCL ging damit ein laufender Bildschirmschoner aus.
+- **Das Fenster ist weder bedienbar noch fokussierbar.** Die Fernbedienung wirkt weiter auf die App darunter. Damit der TV auch dann nicht
+  weiß bleibt, wenn der Pi mitten in der Messung ausfällt, **entfernt sich das Fenster nach einer Minute von selbst**; solange gemessen wird,
+  frischt der Pi es alle 20 Sekunden auf.
+- **Die Test-App auf dem TV muss die neue Version sein.** Sie enthält den Overlay-Dienst. Auf dem PC mit angeschlossenem TV: `.\gradlew.bat :probe:assembleDebug`, dann
+  `adb install -r probe\build\outputs\apk\debug\probe-debug.apk`. Die Berechtigung „Über anderen Apps anzeigen“ erteilt AmbiCam beim ersten Mal selbst per adb.
+- **Der Pi prüft das Fenster.** Beim ersten Mal wird kontrolliert, dass es wirklich da ist. Fehlt die Berechtigung, ist die Test-App zu alt oder erscheint
+  das Fenster nicht, nimmt AmbiCam automatisch das **Vollbild** und schreibt den Grund ins Protokoll. Mit dem Haken
+  „Eckenerkennung als Fenster über der laufenden App zeigen“ (Weboberfläche, Ein-Knopf-Einmessen) lässt sich das Fenster auch abschalten.
+- Erscheint das Fenster auf einem TV nicht **über** geschütztem Video, sieht die Kamera das Video statt Weiß, und die Erkennung meldet „Weiße Fläche nicht gefunden“.
+  Dann den Haken abschalten.
+
+### Vollbild (alle anderen Messungen, und der Rückfall)
+
+Als eigene Seite übernimmt das Testbild den ganzen Bildschirm, und die App darunter wird angehalten. Danach stellt AmbiCam so viel wie möglich wieder her:
+
+| Vorher | Nachher (Vollbild) |
+|---|---|
+| Standby | wird kurz aufgeweckt, danach wieder Standby |
+| Bildschirmschoner | **Startbildschirm.** Ein Bildschirmschoner lässt sich ohne Root nicht neu starten (`cmd dreams` meldet „Must be root“, der Android-Starter `Somnambulator` tut nichts). Er kommt nach der Leerlaufzeit von selbst wieder. Der TV geht aber **nicht** in den Standby |
+| eine App | die App wird wieder nach vorn geholt. **YouTube spielt weiter. Netflix und Prime Video starten auf ihrer Startseite und spielen nicht weiter**, weil sie im Hintergrund die Wiedergabe beenden |
+| Startbildschirm, System-Oberfläche oder die Testbild-App | Startbildschirm |
+
+Die Testbild-App wird danach beendet, damit sie nicht in den zuletzt benutzten Apps stehen bleibt. Ein **HDMI-Eingang** oder Live-TV lässt sich so
+nicht sicher wiederherstellen. Das Aufwecken dauert die eingestellte „Wartezeit nach dem Einschalten des TV“.
+**Tipp:** Die Messungen mit Vollbild (Schwarzwert, Farben) sind Einrichtungsschritte. Am besten macht man sie einmal, wenn nichts Wichtiges läuft.
+
+## Kamera ausschalten (Schalter „AmbiCam“)
+
+Es gibt zwei unabhängige Schalter, in der Weboberfläche und in Home Assistant (dort unter „Steuerung“):
+
+| Schalter | Wirkung |
+|---|---|
+| **Ambilight** | Ansteuerung des **WLED-Streifens**: aus = es wird nichts mehr an WLED gesendet, der Streifen kehrt zu seinem eigenen Effekt zurück. Die Kamera läuft dabei weiter. |
+| **AmbiCam** | die **Kamera** und die Bildauswertung: aus = die Kamera ist **ganz abgeschaltet**. |
+
+Ist **AmbiCam aus**, wird die Kamera nach etwa 3 Sekunden komplett freigegeben: kein Bild, keine Bildverarbeitung, die Pi-Kamera wird
+geschlossen und die USB-Kamera losgelassen (bei den meisten Webcams geht dann auch die Leuchte aus). Das spart Strom und Wärme am Pi und macht die Kamera
+für andere Programme frei. Da dann keine Farben mehr entstehen, sendet AmbiCam auch nichts an WLED, auch wenn „Ambilight“ an ist.
+Die 3 Sekunden Schonfrist verhindern, dass ein kurzes Aus und Wieder-An die Kamera neu startet.
+
+- **Einschalten:** Die Kamera startet mit den **aktuellen** Einstellungen (Belichtung, Verstärkung, Weißabgleich, Fokus). Bis
+  das Licht wieder reagiert, vergehen ein bis zwei Sekunden, die Filmbalken-Erkennung beginnt neu.
+- **Messungen:** Alles, was ein Bild braucht (Ecken erkennen, Schwarzwert, Weißabgleich, Einmessen, Optimieren, Farben
+  kalibrieren), **schaltet die Kamera selbst ein**, solange es läuft, und danach wieder aus. Die Warnung „Kamera verschoben“
+  wird bei ausgeschalteter Kamera nicht geprüft.
+- **Vorschau:** Bei ausgeschalteter Kamera zeigt die Weboberfläche das letzte Bild und oben „Kamera aus (AmbiCam aus)“.
+- **Anzeige:** In Home Assistant zeigt der Diagnosewert **„Kamera aktiv“**, ob die Kamera wirklich läuft; die Bildrate fällt auf 0.
+- **Neustart:** Der Schalter wird gespeichert. Steht er beim Start auf „aus“, wird die Kamera nach der Schonfrist abgeschaltet.
+- **Kein Ersatz für das Abschalten des Pi:** Der Pi selbst läuft weiter. Der Gewinn kommt vom Wegfall der Aufnahme
+  und der Auswertung, nicht von einem ausgeschalteten Pi. Wie viel das ausmacht, habe ich nicht gemessen.
+- **Grenzen:** Videodateien und die Simulation lassen sich nicht abschalten, sie werden nur nicht mehr gelesen.
+
 ## Weichzeichnung über die LEDs
 
 Die Glättung macht die Farben **zeitlich** weich. Die **Weichzeichnung** macht sie **räumlich** weich:
@@ -502,8 +629,12 @@ Jede LED wird mit ihren Nachbarn entlang des Streifens gemischt (Gauß-Weichzeic
 an der Wand wirkt gleichmäßiger, auch wenn die Kamera die einzelnen Zonen etwas unruhig sieht.
 
 - **Einstellung:** „Weichzeichnung über die LEDs“ in der Weboberfläche (unter „Farben“) oder der Regler
-  **„Weichzeichnung“** in Home Assistant (unter „Steuerung“). Der Wert ist die Breite in LEDs, 0 = aus (Standard),
-  höchstens 20, in Schritten von 0,2 (100 Stufen). Bei etwa 200 LEDs um einen 55-Zoll-TV sind 2 bis 4 ein guter Anfang.
+  **„Weichzeichnung“** in Home Assistant (unter „Steuerung“). Es gibt **20 Stufen**, Stufe 0 ist aus (Standard).
+- **Logarithmische Skala:** Jede Stufe ist etwa 23 % breiter als die davor. Bei einer gleichmäßigen Skala
+  sieht man fast die ganze Wirkung in den ersten Stufen und kaum noch etwas zwischen 15 und 20 LEDs. Mit gleichen
+  Verhältnissen fühlt sich jeder Schritt ähnlich an. Die Breite in LEDs je Stufe (Gauß-Breite):
+  1: 0,4 | 2: 0,5 | 3: 0,6 | 4: 0,7 | 5: 0,9 | 6: 1,1 | 7: 1,4 | 8: 1,7 | 9: 2,1 | 10: 2,6 | 11: 3,1 | 12: 3,9 | 13: 4,7 | 14: 5,8 | 15: 7,1 | 16: 8,8 | 17: 10,8 | 18: 13,2 | 19: 16,3 | 20: 20,0.
+  Bei etwa 200 LEDs um einen 55-Zoll-TV sind die Stufen 9 bis 12 (2 bis 4 LEDs) ein guter Anfang.
 - **Helligkeit bleibt:** Die Farben werden verteilt, nicht gedämpft. Ein einfarbiger Streifen sieht mit
   und ohne Weichzeichnung gleich aus, und die Enden des Streifens werden nicht dunkler.
 - **Der Streifen ist kein Ring:** Anfang und Ende des Streifens (meist unten in der Mitte) werden nicht
@@ -522,8 +653,9 @@ AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
    Dazu Broker-Adresse, Port (1883, mit TLS meist 8883), Benutzer und Passwort eintragen
    und speichern. Oben erscheint „Home Assistant verbunden“.
 3. In Home Assistant taucht das Gerät **AmbiCam** auf, mit:
-   - unter **Steuerung**: **Ambilight** (an/aus), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
-     **Glättungszeit**, **Weichzeichnung**, **Sättigung** und **Filmbalken erkennen**
+   - unter **Steuerung**: **AmbiCam** (Kamera an/aus, siehe unten), **Ambilight** (an/aus, nur die Ansteuerung des WLED-Streifens), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
+     **Glättungszeit**, **Weichzeichnung**, **Farbverstärkung** (Regler 0,5 bis 4 in 0,1er-Schritten),
+     **Sättigung** und **Vibrance** (Regler 0,5 bis 2,5 in 0,1er-Schritten) und **Filmbalken erkennen**
      (die letzten drei standen früher unter „Konfiguration“)
    - **LED-Seiten prüfen** und **Automatisch einmessen** (Knöpfe)
    - **Diagnose:** Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, „WLED erreichbar“,

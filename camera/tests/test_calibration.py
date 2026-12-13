@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ambicam import calibration, geometry  # noqa: E402
-from ambicam.calibration import AdbTv, CalibrationError, run_calibration  # noqa: E402
+from ambicam.calibration import AdbTv, CalibrationError, TvState, run_calibration  # noqa: E402
 from ambicam.config import Config  # noqa: E402
 from ambicam.pipeline import Ambilight  # noqa: E402
 from ambicam.sources import SIM_CORNERS, SimulatedRoom, render_room  # noqa: E402
@@ -38,9 +38,33 @@ PATTERNS = {0: WHITE, 1: BLACK, 2: edges_pattern()}
 class FakeTv:
     """Stands in for AdbTv and switches what the simulated room's TV shows."""
 
-    def __init__(self, room: SimulatedRoom, upside_down: bool = False) -> None:
-        self.room, self.upside_down, self.awake, self.calls = room, upside_down, False, []
+    def __init__(self, room: SimulatedRoom, upside_down: bool = False, state: TvState | None = None,
+                 overlay: bool = False) -> None:
+        self.overlay, self.overlay_active = overlay, False  # overlay: the TV can show windows above the running app
+        self.overlay_ever = False  # did anything ask for such a window?
+        self.initial = state or TvState("Asleep")  # what the TV was doing before the measurement
+        self.room, self.upside_down, self.awake, self.calls = room, upside_down, not self.initial.asleep, []
+        self.probe_stopped = False
         room.set_content(None, screen_on=False)
+
+    def state(self):
+        if self.awake and self.initial.asleep:  # a test that switched the TV on by hand
+            return TvState("Awake", "com.google.android.apps.tv.launcherx/com.google.android.apps.tv.launcherx.home.HomeActivity")
+        return self.initial
+
+    def neutral_packages(self):
+        return {"dev.ambilight.probe", "com.google.android.apps.tv.launcherx", "com.android.systemui"}
+
+    def resume(self, component):
+        self.calls.append(f"resume {component}")
+
+    def stop_probe(self):
+        self.probe_stopped = True
+
+    def hide_overlay(self):
+        if self.overlay_active:
+            self.calls.append("hide_overlay")
+            self.overlay_active = False
 
     def connect(self):
         self.calls.append("connect")
@@ -61,13 +85,16 @@ class FakeTv:
         self.calls.append("home")
         self.room.set_content(np.full((540, 960, 3), 70, np.uint8))
 
-    def show(self, pattern):
+    def show(self, pattern, overlay=False):
         self.calls.append(f"show{pattern}")
+        self.overlay_ever = self.overlay_ever or overlay
+        self.overlay_active = self.overlay and overlay  # only if the TV can and the caller asks for a window above the app
         img = PATTERNS[pattern]
         self.room.set_content(img[::-1, ::-1].copy() if self.upside_down else img, True)
 
     def show_color(self, rgb):
         self.calls.append(f"color{tuple(rgb)}")
+        self.overlay_active = False  # like AdbTv.show_color: a color is always the opaque full-screen picture
         r, g, b = rgb
         self.room.set_content(np.full((540, 960, 3), (b, g, r), np.uint8), True)
 

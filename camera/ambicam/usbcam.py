@@ -92,12 +92,24 @@ class UsbCameraSource(FrameSource):
         info = self._controls().get("gain", {})
         return float(info.get("min", 0)), float(info.get("max", 255))
 
+    can_power_down = True
+    cap = None  # None while the camera is switched off
+
     def __init__(self, cfg: Config, device: str | None = None, run=run_v4l2, filter_stderr: bool = True) -> None:
         self.run = run
         self._notes: list[str] = []
         if device is None:
             device = "0" if IS_WINDOWS else find_usb_device(run)
         self.device = device
+        # libjpeg prints "Corrupt JPEG data" for every disturbed frame straight to the terminal; filter and count it
+        self._filtering = filter_stderr
+        if filter_stderr:
+            stderr_filter.install()
+        self._open(cfg)
+
+    def _open(self, cfg: Config) -> None:
+        self._notes = []
+        device = self.device
         if IS_WINDOWS:  # no v4l2: open by index; the controls cannot be set
             self.cap = cv2.VideoCapture(int(device) if device.isdigit() else 0, cv2.CAP_DSHOW)
         else:
@@ -112,10 +124,6 @@ class UsbCameraSource(FrameSource):
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.usb_height)
         self.cap.set(cv2.CAP_PROP_FPS, cfg.usb_fps)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # always the newest frame, not a queue of old ones
-        # libjpeg prints "Corrupt JPEG data" for every disturbed frame straight to the terminal; filter and count it
-        self._filtering = filter_stderr
-        if filter_stderr:
-            stderr_filter.install()
         self.apply_controls(cfg)
         got = (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
         if got != (0, 0) and got != (cfg.usb_width, cfg.usb_height):
@@ -154,6 +162,8 @@ class UsbCameraSource(FrameSource):
         return lo + round((value - lo) / step) * step
 
     def apply_controls(self, cfg: Config) -> None:
+        if self.cap is None:
+            return  # switched off: the settings are applied when it is switched on again
         notes: list[str] = []
         ctrls = self._controls()
         if not ctrls:
@@ -212,10 +222,21 @@ class UsbCameraSource(FrameSource):
     # --- frames --------------------------------------------------------------------------------
 
     def read(self) -> np.ndarray | None:
+        if self.cap is None:
+            return None
         ok, frame = self.cap.read()
         return frame if ok else None
 
+    def power_down(self) -> None:
+        cap, self.cap = self.cap, None
+        if cap is not None:
+            cap.release()  # the device is free again and the camera's LED goes out
+
+    def power_up(self, cfg: Config) -> None:
+        if self.cap is None:
+            self._open(cfg)
+
     def close(self) -> None:
-        self.cap.release()
+        self.power_down()
         if self._filtering:
             stderr_filter.remove()

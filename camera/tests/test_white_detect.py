@@ -149,7 +149,7 @@ class WhiteDetectionTest(unittest.TestCase):
         self.assertIn("Weißes Testbild nicht möglich", self.app.detect_note)
 
     def test_tv_that_ignores_the_white_picture_falls_back_and_says_so(self):
-        self.tv.show = lambda pattern: self.tv.calls.append(f"show{pattern}")  # app on the TV missing: nothing changes
+        self.tv.show = lambda pattern, overlay=False: self.tv.calls.append(f"show{pattern}")  # app on the TV missing: nothing changes
         corners, method = self.app.autodetect_corners()
         self.assertEqual("dunkel", method)
         self.assertEqual("Weiße Fläche nicht gefunden – suche ohne TV-Testbild.", self.app.detect_note)

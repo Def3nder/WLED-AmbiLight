@@ -31,6 +31,16 @@ class FrameSource:
     def close(self) -> None:
         pass
 
+    # A real camera can be switched off completely (no capture, no power for the sensor, the device is free) and
+    # on again with the same settings. Sources that cannot (files, images, the simulation) just stop being read.
+    can_power_down = False
+
+    def power_down(self) -> None:
+        pass
+
+    def power_up(self, cfg: Config) -> None:
+        pass
+
 
 class PiCameraSource(FrameSource):
     """Raspberry Pi camera via picamera2 with fixed exposure, gain, white balance and focus."""
@@ -47,7 +57,13 @@ class PiCameraSource(FrameSource):
         except (KeyError, TypeError, ValueError, AttributeError):
             return 1.0, 16.0
 
+    can_power_down = True
+    cam = None  # None while the camera is switched off
+
     def __init__(self, cfg: Config) -> None:
+        self._open(cfg)
+
+    def _open(self, cfg: Config) -> None:
         try:
             from picamera2 import Picamera2  # only available on the Pi
         except ImportError:
@@ -71,7 +87,21 @@ class PiCameraSource(FrameSource):
         self.apply_controls(cfg)
         self.cam.start()
 
+    def power_down(self) -> None:
+        cam, self.cam = self.cam, None
+        if cam is not None:
+            try:
+                cam.stop()
+            finally:
+                cam.close()  # releases the sensor and its pipeline: the camera is really off
+
+    def power_up(self, cfg: Config) -> None:
+        if self.cam is None:
+            self._open(cfg)
+
     def apply_controls(self, cfg: Config) -> None:
+        if self.cam is None:
+            return  # switched off: the settings are applied when it is switched on again
         controls = {
             "AeEnable": False,
             "AwbEnable": False,
@@ -93,6 +123,8 @@ class PiCameraSource(FrameSource):
 
     def auto_white_balance(self, seconds: float = 2.0) -> list[float]:
         """Let the camera's AWB settle once (TV shows white) and keep the result fixed."""
+        if self.cam is None:
+            raise RuntimeError("Die Kamera ist aus")
         self.cam.set_controls({"AwbEnable": True})
         time.sleep(seconds)
         meta = self.cam.capture_metadata()
@@ -103,18 +135,23 @@ class PiCameraSource(FrameSource):
         return [float(gains[0]), float(gains[1])]
 
     def read(self) -> np.ndarray | None:
-        return self.cam.capture_array("main")
+        return None if self.cam is None else self.cam.capture_array("main")
 
     def close(self) -> None:
-        self.cam.stop()
-        self.cam.close()
+        self.power_down()
 
 
 class OpenCvSource(FrameSource):
     """USB camera (index) or video file (looped, paced to its frame rate)."""
 
     def __init__(self, spec: str, cfg: Config) -> None:
+        self.spec = spec
         self.is_file = not spec.isdigit()
+        self.can_power_down = not self.is_file  # a video file cannot be switched off, only paused
+        self._open(cfg)
+
+    def _open(self, cfg: Config) -> None:
+        spec = self.spec
         self.cap = cv2.VideoCapture(spec if self.is_file else int(spec))
         if not self.cap.isOpened():
             raise RuntimeError(f"Kamera/Video {spec!r} lässt sich nicht öffnen")
@@ -126,7 +163,18 @@ class OpenCvSource(FrameSource):
         self.period = 1.0 / fps if self.is_file else 0.0
         self._next = time.monotonic()
 
+    def power_down(self) -> None:
+        if self.can_power_down and self.cap is not None:
+            self.cap.release()
+            self.cap = None
+
+    def power_up(self, cfg: Config) -> None:
+        if self.can_power_down and self.cap is None:
+            self._open(cfg)
+
     def read(self) -> np.ndarray | None:
+        if self.cap is None:
+            return None
         if self.period:
             delay = self._next - time.monotonic()
             if delay > 0:
@@ -139,7 +187,8 @@ class OpenCvSource(FrameSource):
         return frame if ok else None
 
     def close(self) -> None:
-        self.cap.release()
+        if self.cap is not None:
+            self.cap.release()
 
 
 class StillSource(FrameSource):

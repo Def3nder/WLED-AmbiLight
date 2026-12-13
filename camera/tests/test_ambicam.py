@@ -194,26 +194,29 @@ class LetterboxTest(unittest.TestCase):
         return geometry.rectify(frame, geometry.homography(SIM_CORNERS))
 
     def test_detects_film_bars_and_returns_to_full_frame(self):
-        det = LetterboxDetector(confirm_frames=5)
+        det = LetterboxDetector(delay_s=1.0)
         black = np.array([14, 14, 14], np.int16)  # what the camera sees on a black screen
-        for i in range(6):
+        t = 0.0
+        for i in range(15):
             r = np.clip(self.rect_of(edge_content(bars=70), i).astype(np.int16) - black, 0, 255).astype(np.uint8)
-            active = det.update(r)
+            active = det.update(r, now=t)
+            t += 0.2
         self.assertGreater(active[1], 8)  # bar of 70/540 ≈ 14 rows in a 108-row picture
         self.assertLess(active[3], 100)
         self.assertEqual((0, 192), (active[0], active[2]))
-        for i in range(6):
+        for i in range(15):
             r = np.clip(self.rect_of(edge_content(), 10 + i).astype(np.int16) - black, 0, 255).astype(np.uint8)
-            active = det.update(r)
+            active = det.update(r, now=t)
+            t += 0.2
         self.assertEqual((0, 0, 192, 108), active)
 
     def test_dark_scene_keeps_layout(self):
-        det = LetterboxDetector(confirm_frames=2)
+        det = LetterboxDetector(delay_s=0.5)
         bars = np.zeros((108, 192, 3), np.uint8)
         bars[20:88] = 120
-        for _ in range(3):
-            det.update(bars)
-        kept = det.update(np.zeros((108, 192, 3), np.uint8))
+        for i in range(12):
+            det.update(bars, now=i * 0.1)
+        kept = det.update(np.zeros((108, 192, 3), np.uint8), now=1.3)
         self.assertIn(kept[1], (19, 20))  # the 3×3 blur may take one row
 
 

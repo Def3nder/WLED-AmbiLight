@@ -1,7 +1,7 @@
 """Home Assistant via MQTT Discovery (entity set modelled on quiet-ambilight).
 
-All entities appear under one device "AmbiCam": an on/off switch, brightness, smoothing mode
-and time, saturation, strip blur, film-bar detection, a side-test button and diagnostic sensors.
+All entities appear under one device "AmbiCam": the AmbiCam switch (camera on/off), the Ambilight switch (WLED output), brightness, smoothing mode
+and time, color gain, saturation, vibrance, strip blur, film-bar detection, a side-test button and diagnostic sensors.
 Availability is published retained, with "offline" as last will.
 
 Needs paho-mqtt: on Raspberry Pi OS `sudo apt install python3-paho-mqtt` (works with 1.6 and 2.x).
@@ -15,7 +15,7 @@ import threading
 import time
 
 from . import __version__
-from .colors import BLUR_LEVELS
+from .colors import BLUR_LEVELS, GAIN_MAX, GAIN_MIN, SATURATION_MAX, SATURATION_MIN, VIBRANCE_MAX, VIBRANCE_MIN
 from .config import MQTT_KEYS
 
 log = logging.getLogger("ambicam.mqtt")
@@ -168,10 +168,16 @@ class HomeAssistantBridge:
         app = self.app
         if key == "enabled":
             app.update_config({"enabled": value.upper() == "ON"})
+        elif key == "camera_enabled":
+            app.update_config({"camera_enabled": value.upper() == "ON"})
         elif key == "brightness":
             app.update_config({"brightness": max(0.0, min(float(value), 100.0)) / 100.0})
         elif key == "saturation":
-            app.update_config({"saturation": float(value)})
+            app.update_config({"saturation": round(max(SATURATION_MIN, min(float(value), SATURATION_MAX)), 2)})
+        elif key == "color_gain":
+            app.update_config({"color_gain": round(max(GAIN_MIN, min(float(value), GAIN_MAX)), 2)})
+        elif key == "vibrance":
+            app.update_config({"vibrance": round(max(VIBRANCE_MIN, min(float(value), VIBRANCE_MAX)), 2)})
         elif key == "led_blur":
             app.update_config({"led_blur": max(0, min(int(round(float(value))), BLUR_LEVELS))})
         elif key == "smoothing_mode":
@@ -209,6 +215,9 @@ class HomeAssistantBridge:
         def cmd(k: str) -> str:
             return self.topic("set", k)
 
+        # name None: the main switch of the device, shown simply as "AmbiCam" (the entity takes the device's name)
+        entity("switch", "camera_enabled", None, command_topic=cmd("camera_enabled"), state_topic=st("camera_enabled"),
+               icon="mdi:camera")
         entity("switch", "enabled", "Ambilight", command_topic=cmd("enabled"), state_topic=st("enabled"),
                icon="mdi:television-ambient-light")
         entity("number", "brightness", "Helligkeit", command_topic=cmd("brightness"), state_topic=st("brightness"),
@@ -219,7 +228,11 @@ class HomeAssistantBridge:
                state_topic=st("smoothing_time"), min=25, max=2000, step=25, mode="box",
                unit_of_measurement="ms", icon="mdi:timer-sand")
         entity("number", "saturation", "Sättigung", command_topic=cmd("saturation"), state_topic=st("saturation"),
-               min=0.5, max=2.0, step=0.05, mode="box", icon="mdi:palette-outline")
+               min=SATURATION_MIN, max=SATURATION_MAX, step=0.1, mode="slider", icon="mdi:palette-outline")
+        entity("number", "color_gain", "Farbverstärkung", command_topic=cmd("color_gain"), state_topic=st("color_gain"),
+               min=GAIN_MIN, max=GAIN_MAX, step=0.1, mode="slider", icon="mdi:brightness-7")
+        entity("number", "vibrance", "Vibrance", command_topic=cmd("vibrance"), state_topic=st("vibrance"),
+               min=VIBRANCE_MIN, max=VIBRANCE_MAX, step=0.1, mode="slider", icon="mdi:palette-swatch-variant")
         entity("number", "led_blur", "Weichzeichnung", command_topic=cmd("led_blur"), state_topic=st("led_blur"),
                min=0, max=BLUR_LEVELS, step=1, mode="slider", icon="mdi:blur")
         entity("switch", "letterbox", "Filmbalken erkennen", command_topic=cmd("letterbox"),
@@ -238,6 +251,8 @@ class HomeAssistantBridge:
                state_class="measurement", entity_category="diagnostic")
         entity("sensor", "process_ms", "Verarbeitungszeit", state_topic=st("process_ms"), unit_of_measurement="ms",
                state_class="measurement", entity_category="diagnostic")
+        entity("binary_sensor", "camera_on", "Kamera aktiv", state_topic=st("camera_on"), payload_on="ON",
+               payload_off="OFF", device_class="running", entity_category="diagnostic")
         entity("binary_sensor", "wled", "WLED erreichbar", state_topic=st("wled"), payload_on="ON",
                payload_off="OFF", device_class="connectivity", entity_category="diagnostic")
         entity("sensor", "error", "Letzter Fehler", state_topic=st("error"), entity_category="diagnostic",
@@ -248,11 +263,14 @@ class HomeAssistantBridge:
             return
         cfg = self.app.cfg
         states = {
+            "camera_enabled": "ON" if cfg.camera_enabled else "OFF",
             "enabled": "ON" if cfg.enabled else "OFF",
             "brightness": str(round(cfg.brightness * 100)),
             "smoothing_mode": MODE_LABELS.get(cfg.smoothing_mode, cfg.smoothing_mode),
             "smoothing_time": str(round(cfg.smoothing_time_ms)),
             "saturation": f"{cfg.saturation:.2f}",
+            "vibrance": f"{cfg.vibrance:.2f}",
+            "color_gain": f"{cfg.color_gain:.2f}",
             "led_blur": str(int(cfg.led_blur)),
             "letterbox": "ON" if cfg.letterbox else "OFF",
         }
@@ -272,6 +290,7 @@ class HomeAssistantBridge:
             "output_fps": f"{s.get('output_fps', 0.0):.1f}",
             "process_ms": f"{s.get('process_ms', 0.0):.1f}",
             "wled": "ON" if wled else "OFF",
+            "camera_on": "ON" if self.app.camera_on else "OFF",
             "camera_moved": "ON" if self.app.drift.get("moved") else "OFF",
             "error": s.get("error") or self.app.sender.last_error or self.app.calibration.get("error") or "keiner",
         }

@@ -216,7 +216,8 @@ class HomeAssistantTest(unittest.TestCase):
             return json.loads(self.broker.retained[f"homeassistant/{comp}/ambicam/{obj}/config"]).get("entity_category")
 
         for comp, obj in [("switch", "enabled"), ("number", "brightness"), ("select", "smoothing_mode"),
-                          ("number", "smoothing_time"), ("number", "saturation"), ("switch", "letterbox")]:
+                          ("number", "smoothing_time"), ("number", "saturation"), ("number", "vibrance"), ("number", "color_gain"),
+                          ("switch", "letterbox")]:
             self.assertIsNone(category(comp, obj), f"{obj} must not be hidden under Configuration")
         self.assertEqual("config", category("button", "calibrate"))
         self.assertEqual("diagnostic", category("sensor", "fps"))
@@ -251,7 +252,7 @@ class HomeAssistantTest(unittest.TestCase):
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline and sum(t.startswith("homeassistant/") for t in got) < 15:
                 time.sleep(0.05)
-            self.assertEqual(15, sum(t.startswith("homeassistant/") for t in got))  # all entities discovered
+            self.assertEqual(20, sum(t.startswith("homeassistant/") for t in got))  # all entities discovered
             self.assertEqual("Feder (wie HyperHDR)", got.get("ambicam/state/smoothing_mode"))
             ha.publish("ambicam/set/brightness", "55")
             self.assertTrue(self.broker.wait_for(lambda b: abs(self.app.cfg.brightness - 0.55) < 1e-9))

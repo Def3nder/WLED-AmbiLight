@@ -30,6 +30,9 @@ KEEPALIVE = 1.0  # s between packets once the colors have settled
 MAX_BOOSTED_EXPOSURE_US = 250_000  # the longest exposure used for corner detection
 DRIFT_INTERVAL = 30.0  # s between checks whether the camera has moved
 DRIFT_SCREEN_DARK = 30.0  # mean brightness of the rectified screen below which the TV counts as off
+CAMERA_OFF_DELAY = 3.0  # s with AmbiCam switched off before the camera is really switched off (no restart on a quick on/off)
+CAMERA_IDLE_POLL = 0.5  # s: how often the switched-off camera loop looks whether it should start again (a switch wakes it at once)
+CAMERA_START_TIMEOUT = 20.0  # s to wait for a camera that is being switched on for a measurement
 
 
 class Ambilight(threading.Thread):
@@ -66,7 +69,10 @@ class Ambilight(threading.Thread):
         self.calibration: dict = {"running": False}
         # builds the connection to the TV for the calibration (replaced by a stand-in in tests)
         self.detect_note = ""
-        self.tv_factory: Callable[[], object] = lambda: calibration.AdbTv(self.cfg.tv_adb_host, self.cfg.adb_path)
+        self._camera_off = False  # True while the camera is switched off ("AmbiCam" is off)
+        self._holds = 0  # measurements that need the camera even though the ambilight is off
+        self._wake = threading.Event()
+        self.tv_factory: Callable[[], object] = lambda: calibration.AdbTv(self.cfg.tv_adb_host, self.cfg.adb_path, overlay=self.cfg.tv_overlay)
         self._rebuild()
 
     # --- configuration ------------------------------------------------------------------
@@ -82,12 +88,14 @@ class Ambilight(threading.Thread):
                 profile = ColorProfile.from_dict(c.color_profile)
             except (KeyError, ValueError, TypeError):
                 log.warning("Farbprofil in der Einstellung ist unbrauchbar und wird ignoriert")
-        self.colors = ColorPipeline(c.black_level_rgb, c.white_gains_rgb, c.saturation, c.black_threshold, profile)
+        self.colors = ColorPipeline(c.black_level_rgb, c.white_gains_rgb, c.saturation, c.black_threshold, profile,
+                                    c.vibrance, c.color_gain)
         previous = None if self.smoother is None else self.smoother.current
         self.smoother = Smoother(c.smoothing_mode, c.smoothing_time_ms, c.smoothing_prefilter,
                                  c.spring_stiffness, c.spring_damping, c.scene_cut).seed(previous)
         self.output = OutputStage(c.brightness, c.flicker_threshold)
         self._zones_key = None
+        self.letterbox.delay_s = max(float(c.letterbox_delay_s), 0.0)
         if not c.letterbox:
             self.letterbox.reset()
 
@@ -102,6 +110,8 @@ class Ambilight(threading.Thread):
             if changed & FLIP_KEYS and "corners" not in changed:
                 self._turn_corners_with_flip(flips_before)
                 changed.add("corners")
+            if changed & {"camera_enabled"}:
+                self._wake.set()  # the camera loop reacts at once
             if changed:
                 self._rebuild()
                 if changed & CAMERA_KEYS and self.source.supports_controls:
@@ -223,11 +233,16 @@ class Ambilight(threading.Thread):
         first. If it finds nothing (TV off in a dim room while the exposure is set for a bright HDR TV), once
         more with a much longer exposure; the method then ends in "+lang".
         """
+        with self.camera_needed():
+            return self._autodetect_corners(progress)
+
+    def _autodetect_corners(self, progress):
         self.detect_note = ""
         if self.cfg.tv_adb_host.strip():
             try:
+                # only the bright area has to be found: the test picture may be a window above the running app
                 found, exposure = calibration.with_test_picture(
-                    self, calibration.PATTERN_WHITE, lambda: self.detect_white_screen(progress), progress)[0]
+                    self, calibration.PATTERN_WHITE, lambda: self.detect_white_screen(progress), progress, overlay=True)[0]
             except calibration.CalibrationError as e:
                 found, exposure = None, None
                 self.detect_note = f"Weißes Testbild nicht möglich ({e}) – suche ohne TV-Testbild."
@@ -252,7 +267,11 @@ class Ambilight(threading.Thread):
         return corners, method
 
     def capture_average(self, n: int = 5, timeout: float = 5.0) -> np.ndarray:
-        """Average of the next `n` camera frames (less noise for calibration)."""
+        """Average of the next `n` camera frames (less noise for calibration). Switches the camera on if it is off."""
+        with self.camera_needed():
+            return self._capture_average(n, timeout)
+
+    def _capture_average(self, n: int, timeout: float) -> np.ndarray:
         acc, count = None, 0
         with self._frame_cond:
             for _ in range(n):
@@ -271,6 +290,8 @@ class Ambilight(threading.Thread):
     def check_drift(self) -> dict | None:
         """While the TV is off and the room is lit: does the TV still sit where the corners say?"""
         cfg = self.cfg
+        if self._camera_off:
+            return None  # no current picture: nothing to compare
         with self.lock:
             frame = None if self.frame is None else self.frame.copy()
             rect = None if self.rect is None else self.rect
@@ -311,14 +332,16 @@ class Ambilight(threading.Thread):
 
     def calibrate_black(self) -> tuple[list[float], bool]:
         """TV shows black: the camera's remaining brightness becomes the black level. (value, shown by us)"""
-        mean, shown = calibration.with_test_picture(self, calibration.PATTERN_BLACK, self._screen_mean)
+        with self.camera_needed():
+            mean, shown = calibration.with_test_picture(self, calibration.PATTERN_BLACK, self._screen_mean)
         black = [round(float(v), 1) for v in mean]
         self.update_config({"black_level_rgb": black})
         return black, shown
 
     def calibrate_white(self) -> tuple[list[float], bool]:
         """TV shows white: gains that make it neutral and nearly full brightness."""
-        mean, shown = calibration.with_test_picture(self, calibration.PATTERN_WHITE, self._screen_mean)
+        with self.camera_needed():
+            mean, shown = calibration.with_test_picture(self, calibration.PATTERN_WHITE, self._screen_mean)
         gains = [round(g, 3) for g in white_gains(mean, self.cfg.black_level_rgb)]
         self.update_config({"white_gains_rgb": gains})
         return gains, shown
@@ -327,10 +350,11 @@ class Ambilight(threading.Thread):
         """Let the camera settle its white balance on a white screen. `show_white`: show it via adb first."""
         if not hasattr(self.source, "auto_white_balance"):
             return None
-        if show_white:
-            gains, _ = calibration.with_test_picture(self, calibration.PATTERN_WHITE, self.source.auto_white_balance)
-        else:
-            gains = self.source.auto_white_balance()
+        with self.camera_needed():
+            if show_white:
+                gains, _ = calibration.with_test_picture(self, calibration.PATTERN_WHITE, self.source.auto_white_balance)
+            else:
+                gains = self.source.auto_white_balance()
         self.update_config({"colour_gains": [round(g, 3) for g in gains]})
         return gains
 
@@ -405,12 +429,93 @@ class Ambilight(threading.Thread):
             self._frame_cond.wait_for(lambda: self._frame_seq != last_seq, timeout)
             return self._frame_seq
 
+    # --- camera on and off ----------------------------------------------------------------
+
+    @property
+    def camera_on(self) -> bool:
+        return not self._camera_off
+
+    def _camera_wanted(self) -> bool:
+        return self.cfg.camera_enabled or self._holds > 0
+
+    @contextlib.contextmanager
+    def camera_needed(self, timeout: float = CAMERA_START_TIMEOUT):
+        """Keep the camera on for a measurement, also when AmbiCam is switched off; waits until it delivers frames.
+
+        With AmbiCam off the camera is switched off completely. Everything that needs a picture (corner detection,
+        measuring, calibration) switches it on for as long as it runs; afterwards it goes off again.
+        """
+        with self.lock:
+            self._holds += 1
+        self._wake.set()
+        try:
+            if self._camera_off:
+                with self._frame_cond:
+                    seq = self._frame_seq
+                    ok = self._frame_cond.wait_for(lambda: not self._camera_off and self._frame_seq != seq, timeout)
+                if not ok:
+                    raise RuntimeError(self.stats.get("error") or "Die Kamera lässt sich nicht einschalten")
+            yield
+        finally:
+            with self.lock:
+                self._holds -= 1
+
+    def _power_down_camera(self) -> None:
+        with self.lock:
+            if self._camera_off or self._camera_wanted():  # a measurement may have asked for the camera in the meantime
+                return
+            self._camera_off = True
+            self.stats["fps"] = 0.0
+            self.stats["process_ms"] = 0.0
+            self._arrivals.clear()
+        try:
+            self.source.power_down()
+        except Exception as e:  # a camera that does not let go: say so, the loop stays paused
+            log.warning("Kamera ausschalten: %s", e)
+        log.info("Kamera aus (AmbiCam ist aus)")
+
+    def _power_up_camera(self) -> bool:
+        """Switch the camera on again with the current settings; False (after a pause) if that failed."""
+        try:
+            self.source.power_up(self.cfg)
+            for _ in range(2):  # the first frames after the start are not yet settled
+                self.source.read()
+        except Exception as e:
+            self.stats["error"] = f"Kamera: {e}"
+            log.warning("Kamera einschalten fehlgeschlagen: %s", e)
+            self._wake.wait(2.0)
+            self._wake.clear()
+            return False
+        with self.lock:
+            self.letterbox.reset()
+            self._arrivals.clear()
+            self._camera_off = False
+            self.stats["error"] = None
+        log.info("Kamera an")
+        return True
+
     def run(self) -> None:
         out = threading.Thread(target=self._output_loop, name="output", daemon=True)
         out.start()
         threading.Thread(target=self._drift_loop, name="drift", daemon=True).start()
         t_last = time.monotonic()
+        unwanted_since: float | None = None
         while not self._halt.is_set():
+            if self._camera_wanted():
+                unwanted_since = None
+                if self._camera_off:
+                    if not self._power_up_camera():
+                        continue
+                    t_last = time.monotonic()
+            else:
+                now = time.monotonic()
+                unwanted_since = now if unwanted_since is None else unwanted_since
+                if now - unwanted_since >= CAMERA_OFF_DELAY:
+                    self._power_down_camera()
+                if self._camera_off:
+                    self._wake.wait(CAMERA_IDLE_POLL)
+                    self._wake.clear()
+                    continue
             try:
                 frame = self.source.read()
             except Exception as e:  # camera hiccup: report and retry
@@ -501,7 +606,7 @@ class Ambilight(threading.Thread):
             if cfg.letterbox:
                 black_bgr = np.asarray(cfg.black_level_rgb[::-1], dtype=np.int16)
                 corrected = np.clip(rect.astype(np.int16) - black_bgr, 0, 255).astype(np.uint8)
-                self.active = self.letterbox.update(corrected)
+                self.active = self.letterbox.update(corrected, time.monotonic() if now is None else now)
             else:
                 self.active = (0, 0, rect.shape[1], rect.shape[0])
             if layout.count == 0:
@@ -533,6 +638,7 @@ class Ambilight(threading.Thread):
                 "layout": {"top": self.layout.top, "right": self.layout.right, "bottom": self.layout.bottom,
                            "left": self.layout.left, "zone_of_led": self.led_to_zone.tolist()},
                 "testing": time.monotonic() < self._test_until,
+                "camera_on": not self._camera_off,
                 "camera_controls": self.source.supports_controls,
                 "camera": {"kind": self.source.kind, "notes": list(self.source.notes),
                            "auto_white_balance": hasattr(self.source, "auto_white_balance")},
