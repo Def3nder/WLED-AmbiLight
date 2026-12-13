@@ -59,7 +59,7 @@ Ungeeignet ist die **Sensor Assembly** (z. B. SC2241): Ihr fehlen Platine und Ka
 
 ## Wo AmbiCam seine Daten ablegt
 
-Zwei Dateien, beide neben dem Programm bzw. dort, wo `--config` hinzeigt:
+Zwei Dateien, beide dort, wo `--config` hinzeigt. Mit dem Dienst aus `install.sh` ist das `/var/lib/ambicam/` (außerhalb des Repositorys, ein Update überschreibt sie nie):
 
 | Datei | Inhalt | Gehört nicht ins Projekt, weil … |
 |---|---|---|
@@ -83,7 +83,7 @@ auch die Kalibrierungen. Am Pi (Raspberry Pi OS) funktioniert es mit dem vorinst
 
 ```sh
 v4l2-ctl --list-devices
-cd ~/ambicam && python3 -m ambicam --config ~/ambicam/config.json --source usb
+cd /opt/ambicam/camera && python3 -m ambicam --config /var/lib/ambicam/config.json --source usb   # Dienst vorher stoppen: sudo systemctl stop ambicam
 ```
 
 `--source usb` nimmt die erste USB-Kamera. Bei Bedarf: `--source usb:/dev/video0`. Im Eintrag
@@ -123,7 +123,7 @@ Das Bild kommt meist trotzdem an, aber der Weg von der Kamera ist gestört. Der 
 5. Was die Kamera anbietet: `v4l2-ctl -d /dev/video0 --list-formats-ext`.
 
 Nach Änderungen an Größe, Bildrate oder Format den Dienst neu starten
-(`sudo systemctl restart ambicam@$USER`). Die Bildschirmecken müssen danach neu eingemessen werden,
+(`sudo systemctl restart ambicam`). Die Bildschirmecken müssen danach neu eingemessen werden,
 weil sie für eine bestimmte Bildgröße gelten.
 
 **Die Warnung im Terminal ausblenden:** AmbiCam filtert die Zeile „Corrupt JPEG data …“ bei einer
@@ -133,7 +133,7 @@ der Weboberfläche unter „Kamera“ z. B. „7 beschädigte JPEG-Bilder in der
 deinem Pi wirkt, prüft ein Selbsttest, der die echte Warnung erzeugt:
 
 ```sh
-cd ~/ambicam && python3 -m ambicam.stderrfilter
+cd /opt/ambicam/camera && python3 -m ambicam.stderrfilter
 ```
 
 Er meldet „Filter funktioniert“ oder „Filter wirkt NICHT“. Im zweiten Fall startest du von Hand mit
@@ -189,34 +189,85 @@ trotzdem zäh, liegt es am Netzwerk zwischen Pi und Browser (WLAN). Dann hilft d
   passen in ein einziges Paket.
 - **Feste Adresse:** Dem ESP32 im Router eine feste IP-Adresse geben.
 
-## Raspberry Pi einrichten
+## Raspberry Pi einrichten (install.sh und update.sh)
 
-1. Raspberry Pi OS Lite (64 Bit) mit dem Raspberry Pi Imager auf die Karte schreiben.
-   Dabei gleich WLAN, Benutzer und SSH einrichten.
-2. Kamera anschließen und prüfen:
+Der Code liegt auf GitHub (`https://github.com/Def3nder/WLED-AmbiLight.git`, Branch `main`). Auf dem Pi sorgen zwei Skripte für alles Weitere,
+nach dem Muster der anderen Dienste: **`install.sh`** richtet einmalig alles ein, **`update.sh`** holt später den neuesten Stand. AmbiCam läuft
+danach als **Dienst** und startet nach jedem Neustart des Pi von selbst, ohne dass du etwas von Hand starten musst.
+
+**Voraussetzung:** Der Stand, der auf den Pi soll, muss auf GitHub liegen (`git push` vom PC). Die Skripte holen nur, was dort ist.
+
+### Einmalig: Pi vorbereiten und installieren
+
+1. Raspberry Pi OS Lite (64 Bit) mit dem Raspberry Pi Imager auf die Karte schreiben. Dabei gleich WLAN, Benutzer (hier `ralf`) und SSH einrichten.
+2. Kamera anschließen und prüfen: `rpicam-hello --list-cameras` (bei einer USB-Webcam: `v4l2-ctl --list-devices`).
+3. Auf dem Pi, als `ralf`:
    ```sh
-   rpicam-hello --list-cameras
+   sudo install -d -o ralf -g ralf /opt/ambicam
+   git clone https://github.com/Def3nder/WLED-AmbiLight.git /opt/ambicam
+   cd /opt/ambicam/camera && ./install.sh
    ```
-3. Pakete installieren (alles aus Raspberry Pi OS, kein pip nötig):
-   ```sh
-   sudo apt update && sudo apt install -y python3-picamera2 python3-opencv python3-numpy python3-paho-mqtt adb
-   ```
-   `python3-paho-mqtt` wird nur für Home Assistant gebraucht, `adb` nur für das
-   Ein-Knopf-Einmessen.
-4. Den Ordner `camera/` aus diesem Projekt nach `~/ambicam` kopieren, zum Beispiel vom PC aus:
-   ```powershell
-   scp -r camera pi@ambicam.local:ambicam
-   ```
-5. Erster Start von Hand:
-   ```sh
-   cd ~/ambicam && python3 -m ambicam --config ~/ambicam/config.json
-   ```
-   Die Weboberfläche ist dann unter `http://<pi-adresse>:8080/` erreichbar.
-6. Autostart einrichten:
-   ```sh
-   sudo cp ~/ambicam/deploy/ambicam@.service /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl enable --now ambicam@$USER
-   ```
+   Ist das Repository privat, vorher einen Zugang einrichten (Deploy-Key oder Token) oder `git clone` mit einer SSH-Adresse benutzen.
+   Ist das Skript nicht ausführbar, hilft `bash install.sh` (und `git add --chmod=+x camera/install.sh camera/update.sh` auf dem PC, einmal).
+
+`install.sh` macht, in dieser Reihenfolge (jeder Schritt wird vorher geprüft, das Skript lässt sich beliebig oft wiederholen):
+
+1. **Pakete installieren**, die fehlen (Liste in `deploy/apt-packages.txt`): OpenCV, NumPy, `git`, `curl` als Pflicht; Pi-Kamera (`python3-picamera2`),
+   Home Assistant (`python3-paho-mqtt`), `adb`, `v4l-utils` als optional (ein fehlendes optionales Paket ist nur eine Warnung). Mit `SKIP_APT=1` ohne diesen Schritt.
+2. **Gruppe `video`:** nimmt `ralf` auf, damit der Dienst die Kamera benutzen darf.
+3. **Einstellungen anlegen:** `/var/lib/ambicam/` (außerhalb des Repositorys, damit ein Update sie **nie** überschreibt). Gibt es schon eine `~/ambicam/config.json`
+   (und `config.calibration.json`) aus dem Betrieb von Hand, werden die Dateien dorthin **kopiert**, die alten bleiben liegen. Eine vorhandene Einstellung in `/var/lib/ambicam` wird nicht angefasst.
+4. **Dienst `ambicam`:** schreibt `/etc/systemd/system/ambicam.service`, meldet ihn für den Systemstart an (`systemctl enable`) und startet ihn. Er läuft als `ralf`,
+   nach dem Netzwerk, startet bei einem Absturz neu und gibt nach 10 Fehlstarts in 5 Minuten auf (zum Beispiel bei fehlender Kamera), statt endlos zu scheitern.
+5. **sudo-Regel** `/etc/sudoers.d/ambicam` (siehe unten).
+6. **Prüfung:** Wartet bis zu 30 Sekunden, ob die Weboberfläche antwortet, und sagt sonst, wo man nachsieht (`journalctl -u ambicam -n 50`).
+
+Danach: `http://ambicam.local:8080/`.
+
+### Update, auch aus der Ferne
+
+Auf dem Pi oder vom PC aus, **ohne Passwort**:
+
+```powershell
+ssh ralf@ambicam.local "cd /opt/ambicam/camera && ./update.sh"
+```
+
+`update.sh` macht:
+
+1. Prüft, dass nichts Lokales im Weg ist (geänderte, verfolgte Dateien, falscher Branch) und holt `main` von GitHub. Gibt es nichts Neues, passiert nichts
+   („schon aktuell“; `FORCE=1` startet trotzdem neu).
+2. Zeigt, was neu ist, und holt es per `git pull --ff-only` (kein Überschreiben, kein Zusammenführen).
+3. **Prüft den neuen Stand, bevor der Dienst angefasst wird:** lässt er sich laden? Wenn nicht, wird der Stand zurückgesetzt, und der Dienst läuft unverändert weiter.
+   Mit `RUN_TESTS=1` läuft vorher die ganze Testsuite (dauert auf dem Pi mehrere Minuten).
+4. Stoppt den Dienst, **sichert** `/var/lib/ambicam` nach `/var/backups/ambicam` (die letzten 10 bleiben) und startet den Dienst wieder.
+5. **Prüft, ob die Weboberfläche antwortet.** Wenn nicht, geht es **automatisch auf den vorherigen Stand zurück**, startet neu und meldet das ausdrücklich als
+   „Update fehlgeschlagen und zurückgenommen“. Startet auch der alte Stand nicht, steht dabei, dass es vermutlich nicht am Update liegt (Kamera?).
+6. Weist darauf hin, wenn sich `install.sh` oder die Paketliste geändert haben (dann einmal `./install.sh` ausführen).
+
+### Die sudo-Regel (warum update.sh ohne Passwort geht)
+
+`install.sh` legt `/etc/sudoers.d/ambicam` an. Sie erlaubt `ralf` **ausschließlich** diese drei Befehle ohne Passwort, nichts sonst:
+
+```
+ralf ALL=(root) NOPASSWD: /usr/bin/systemctl start ambicam, /usr/bin/systemctl stop ambicam, /usr/bin/systemctl restart ambicam
+```
+
+Sie gilt nur für den Dienst `ambicam` (kein `ALL`, keine Jokerzeichen, kein `apt`, keine Shell). Die Datei wird vor dem Einspielen mit `visudo -c` geprüft
+(eine fehlerhafte Datei in `sudoers.d` würde sudo sperren) und gehört `root` mit Rechten 440. Entfernen: `sudo rm /etc/sudoers.d/ambicam`,
+oder gar nicht erst anlegen mit `SUDOERS=0 ./install.sh` (dann fragt `update.sh` am Anfang einmal nach dem sudo-Passwort).
+**Pakete installieren** darf `ralf` ohne Passwort bewusst **nicht** (das wäre gleichbedeutend mit root): Dafür bleibt `./install.sh` mit Passwort.
+
+### Nützliche Befehle
+
+```sh
+systemctl status ambicam          # läuft er?
+journalctl -u ambicam -f          # Protokoll mitlesen
+sudo systemctl restart ambicam    # neu starten (Einstellungen von Hand geändert)
+sudo systemctl disable --now ambicam   # nicht mehr beim Start, und jetzt stoppen
+```
+
+Manuell zum Ausprobieren (Dienst vorher stoppen, die Kamera lässt sich nur einmal öffnen):
+`cd /opt/ambicam/camera && python3 -m ambicam --config /var/lib/ambicam/config.json`.
 
 ## Kamera über Kopf oder spiegelverkehrt
 

@@ -1,0 +1,17 @@
+# Debian/Raspberry-Pi-OS-Pakete für AmbiCam. install.sh installiert, was fehlt (sudo apt-get install).
+# Eine Zeile je Paket. "?" vorn = optional: scheitert die Installation, gibt es nur eine Warnung.
+#
+# Pflicht: Bildverarbeitung
+python3-opencv
+python3-numpy
+# Nötig für die Weboberfläche und Updates
+git
+curl
+# Pi-Kamera (Camera Module 3); nur auf einem Raspberry Pi verfügbar
+?python3-picamera2
+# Home Assistant (MQTT)
+?python3-paho-mqtt
+# Einmessen über den TV (adb)
+?adb
+# USB-Webcam: v4l2-ctl setzt Belichtung, Weißabgleich und Verstärkung fest
+?v4l-utils

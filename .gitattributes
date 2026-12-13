@@ -1,0 +1,4 @@
+# Shell scripts and unit files run on the Raspberry Pi: always LF, also when checked out on Windows
+# (a CR at the end of a line breaks bash: "bad interpreter" / "command not found").
+*.sh text eol=lf
+camera/deploy/*.txt text eol=lf

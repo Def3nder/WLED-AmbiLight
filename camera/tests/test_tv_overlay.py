@@ -229,6 +229,19 @@ class KeepAliveTest(AdbBase):
             self.assertTrue(all("--ei pattern 1" in c for c in calls[first_new:]), calls)  # the old one is not refreshed any more
             self.tv.hide_overlay()
 
+    def test_a_refresh_that_was_waiting_for_the_lock_does_not_bring_the_picture_back_after_hiding(self):
+        """The refresh thread wakes up while a command holds the lock. When hiding comes first, it must not send anything."""
+        with mock.patch.object(calibration, "OVERLAY_REFRESH_S", 0.05):
+            self.tv.show(0, overlay=True)
+            with self.tv._overlay_lock:      # another command is in progress ...
+                time.sleep(0.3)              # ... the refresh thread wakes up and waits for the lock
+                before = len(self.shell_calls("start-foreground-service"))
+                self.tv._stop_keepalive()    # ... and hiding wins (this is what hide_overlay does first)
+            time.sleep(0.4)
+            self.assertEqual(before, len(self.shell_calls("start-foreground-service")),
+                             "the old picture was sent again after it had been removed")
+            self.tv.hide_overlay()
+
     def test_the_pictures_ask_for_the_one_minute_limit(self):
         self.tv.show(0, overlay=True)
         self.assertIn("--ei timeout 60", self.shell_calls("start-foreground-service")[0])
