@@ -17,6 +17,7 @@ import time
 from . import __version__
 from .colors import BLUR_LEVELS, GAIN_MAX, GAIN_MIN, SATURATION_MAX, SATURATION_MIN, VIBRANCE_MAX, VIBRANCE_MIN
 from .config import MQTT_KEYS
+from .layout import BALANCE_MAX, BALANCE_MIN, BALANCE_STEP
 
 log = logging.getLogger("ambicam.mqtt")
 
@@ -172,6 +173,9 @@ class HomeAssistantBridge:
             app.update_config({"camera_enabled": value.upper() == "ON"})
         elif key == "brightness":
             app.update_config({"brightness": max(0.0, min(float(value), 100.0)) / 100.0})
+        elif key == "brightness_balance":
+            steps = round(float(value) / BALANCE_STEP)  # whole steps only (-1 … 1 in 100 steps)
+            app.update_config({"brightness_balance": round(max(BALANCE_MIN, min(steps * BALANCE_STEP, BALANCE_MAX)), 2)})
         elif key == "saturation":
             app.update_config({"saturation": round(max(SATURATION_MIN, min(float(value), SATURATION_MAX)), 2)})
         elif key == "color_gain":
@@ -222,6 +226,9 @@ class HomeAssistantBridge:
                icon="mdi:television-ambient-light")
         entity("number", "brightness", "Helligkeit", command_topic=cmd("brightness"), state_topic=st("brightness"),
                min=0, max=100, step=1, mode="slider", unit_of_measurement="%", icon="mdi:brightness-6")
+        entity("number", "brightness_balance", "Helligkeitsverteilung", command_topic=cmd("brightness_balance"),
+               state_topic=st("brightness_balance"), min=BALANCE_MIN, max=BALANCE_MAX, step=BALANCE_STEP, mode="slider",
+               icon="mdi:arrow-up-down")
         entity("select", "smoothing_mode", "Glättung", command_topic=cmd("smoothing_mode"),
                state_topic=st("smoothing_mode"), options=list(MODE_LABELS.values()), icon="mdi:sine-wave")
         entity("number", "smoothing_time", "Glättungszeit", command_topic=cmd("smoothing_time"),
@@ -268,6 +275,7 @@ class HomeAssistantBridge:
             "camera_enabled": "ON" if cfg.camera_enabled else "OFF",
             "enabled": "ON" if cfg.enabled else "OFF",
             "brightness": str(round(cfg.brightness * 100)),
+            "brightness_balance": f"{cfg.brightness_balance:.2f}",
             "smoothing_mode": MODE_LABELS.get(cfg.smoothing_mode, cfg.smoothing_mode),
             "smoothing_time": str(round(cfg.smoothing_time_ms)),
             "saturation": f"{cfg.saturation:.2f}",

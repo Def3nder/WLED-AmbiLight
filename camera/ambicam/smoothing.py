@@ -108,13 +108,18 @@ class OutputStage:
     shimmer. Values that round to 0 always pass, and once settled the exact target is shown.
     """
 
-    def __init__(self, brightness: float = 0.8, flicker_threshold: float = 2.0) -> None:
+    def __init__(self, brightness: float = 0.8, flicker_threshold: float = 2.0,
+                 weights: np.ndarray | None = None) -> None:
         self.brightness = float(np.clip(brightness, 0.0, 1.0))
         self.threshold = max(float(flicker_threshold), 0.0)
+        self.weights = None if weights is None else np.asarray(weights, dtype=np.float64)  # brightness factor per LED
         self.shown: np.ndarray | None = None
 
     def apply(self, current: np.ndarray, settled: bool) -> np.ndarray:
-        want = np.clip(np.rint(np.asarray(current) * self.brightness), 0, 255)
+        scaled = np.asarray(current) * self.brightness
+        if self.weights is not None and scaled.ndim == 2 and scaled.shape[0] == self.weights.shape[0]:
+            scaled = scaled * self.weights[:, None]
+        want = np.clip(np.rint(scaled), 0, 255)
         if self.shown is None or self.shown.shape != want.shape or settled or self.threshold <= 1.0:
             self.shown = want
         else:

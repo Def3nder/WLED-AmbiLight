@@ -18,6 +18,7 @@ from . import calibration, geometry
 from .colorprofile import ColorProfile
 from .colors import ColorPipeline, blur_along_strip, blur_sigma, white_gains, zone_means
 from .config import CAMERA_KEYS, FLIP_KEYS, Config
+from .layout import balance_weights
 from .letterbox import LetterboxDetector
 from .smoothing import OutputStage, Smoother
 from .sources import FrameSource
@@ -93,7 +94,10 @@ class Ambilight(threading.Thread):
         previous = None if self.smoother is None else self.smoother.current
         self.smoother = Smoother(c.smoothing_mode, c.smoothing_time_ms, c.smoothing_prefilter,
                                  c.spring_stiffness, c.spring_damping, c.scene_cut).seed(previous)
-        self.output = OutputStage(c.brightness, c.flicker_threshold)
+        weights = None
+        if self.layout.count and abs(c.brightness_balance) > 1e-9:
+            weights = balance_weights(self.layout.led_heights(), c.brightness_balance)
+        self.output = OutputStage(c.brightness, c.flicker_threshold, weights)
         self._zones_key = None
         self.letterbox.delay_s = max(float(c.letterbox_delay_s), 0.0)
         if not c.letterbox:
@@ -677,13 +681,23 @@ class Ambilight(threading.Thread):
         return buf.tobytes() if ok else None
 
     def rectified_jpeg(self, scale: int = 3) -> bytes | None:
+        """The screen as the analysis sees it, with two horizontal lines at the detected top and bottom edge of the
+        picture (the film bars lie outside them). Vertical lines only appear when there are bars at the sides."""
         with self.lock:
             rect = None if self.rect is None else self.rect.copy()
             active = self.active
         if rect is None:
             return None
         img = cv2.resize(rect, (rect.shape[1] * scale, rect.shape[0] * scale), interpolation=cv2.INTER_NEAREST)
-        x0, y0, x1, y1 = (v * scale for v in active)
-        cv2.rectangle(img, (x0, y0), (x1 - 1, y1 - 1), (0, 220, 255), 1)
+        h, w = img.shape[:2]
+        x0, y0, x1, y1 = (int(v) * scale for v in active)
+        yellow = (0, 220, 255)  # BGR
+        for y in (y0 + 1, y1 - 2):  # one line at each edge, kept inside the image so it never gets cut off
+            y = int(np.clip(y, 1, h - 2))
+            cv2.line(img, (0, y), (w - 1, y), yellow, 2)
+        if x0 > 0 or x1 < w:
+            for x in (x0 + 1, x1 - 2):
+                x = int(np.clip(x, 1, w - 2))
+                cv2.line(img, (x, 0), (x, h - 1), yellow, 2)
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
         return buf.tobytes() if ok else None

@@ -53,6 +53,7 @@ class Config:
 
     # colors
     brightness: float = 0.8
+    brightness_balance: float = 0.0  # top/bottom: 0 = equal, 1 = only the top edge, -1 = only the bottom edge (-1..1)
     saturation: float = 1.25
     color_gain: float = 1.0  # plain multiplier on the colors (software, not the camera); 1 = unchanged
     vibrance: float = 1.0  # like saturation, but pale colors gain more than vivid ones; 1 = off

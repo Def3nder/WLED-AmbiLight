@@ -543,6 +543,30 @@ Für alle Verfahren gilt:
 Liefert die Kamera 2 s lang keine Farben, hört AmbiCam auf zu senden, und WLED kehrt
 zu seinem eigenen Effekt zurück.
 
+## Helligkeitsverteilung oben und unten
+
+Zusätzlich zur **Helligkeit** gibt es den Regler **„Helligkeitsverteilung“** (Weboberfläche unter „Farben“, Home Assistant
+unter „Steuerung“). Er verteilt die Helligkeit zwischen den LEDs oben und unten, zum Beispiel wenn über dem TV Licht an
+ist und die oberen LEDs heller scheinen müssen, damit der Verlauf harmonisch wirkt:
+
+| Wert | Wirkung |
+|---|---|
+| **0** (Standard) | oben und unten gleich |
+| **1** | 100 % oben, 0 % unten: die untere Reihe ist aus |
+| **−1** | 100 % unten, 0 % oben: die obere Reihe ist aus |
+| dazwischen | z. B. 0,5: oben volle Helligkeit, unten die Hälfte |
+
+Der Regler hat **100 Stufen** (−1 bis 1 in Schritten von 0,02). Wie er rechnet:
+
+- Die **obere Reihe** hat die Höhe 0, die **untere** die Höhe 1, die LEDs an den **Seiten** liegen dazwischen, und ihre
+  Helligkeit ändert sich in einer geraden Linie von oben nach unten.
+- Es wird nur die **gegenüberliegende Seite abgedunkelt**, nie etwas über die eingestellte Helligkeit hinaus aufgehellt. Bei
+  positiven Werten verliert die untere Reihe Helligkeit, bei negativen die obere. Wer oben „mehr“ will, nimmt also einen
+  positiven Wert und stellt die **Helligkeit** insgesamt etwas höher.
+- Die Verteilung wirkt zuletzt (nach Farbkorrektur, Weichzeichnung und Glättung), zusammen mit der Helligkeit, direkt
+  auf die LED-Werte. Die Farben bleiben, nur ihre Helligkeit ändert sich. Die „LED-Seiten prüfen“-Anzeige ist davon nicht betroffen.
+- In Home Assistant werden Werte auf ganze Stufen gerundet und auf −1 bis 1 begrenzt.
+
 ## Filmbalken-Erkennung
 
 Bei Filmen im Breitbildformat (z. B. 21:9) mit schwarzen Balken oben und unten folgen die LEDs dem **sichtbaren Bild**
@@ -566,6 +590,11 @@ unten plötzlich hell werden und kurz darauf wieder dunkel. Deshalb entscheidet 
 **Trägheit (Sekunden)** (Standard 3) ist der einzige Regler: die Länge des Zeitfensters. Mit 3 Sekunden dauert es nach einem Wechsel
 (Film beginnt, Werbung beginnt) etwa 2,5 Sekunden, bis die Balken folgen. Größere Werte sind ruhiger, aber später. 0 entscheidet
 nach wenigen Bildern. Sie steht in der Weboberfläche unter „Farben“ („Trägheit der Filmbalken-Erkennung“).
+
+**Anzeige des erkannten Rands:** In der Weboberfläche zeigen **zwei gelbe waagerechte Linien** den erkannten oberen und
+unteren Rand des Bildes, und zwar sowohl in der LED-Übersicht als auch im heruntergerechneten Bild darunter. Ohne Balken liegen
+sie am oberen und unteren Bildrand; bei einem 21:9-Film wandern sie nach innen, und die LEDs folgen dem Bereich dazwischen. Gibt es
+Balken links und rechts, kommen dünne senkrechte Linien dazu.
 
 Grenzen: Ein Film mit **ungleich breiten** Balken oben und unten wird nicht erkannt. Ein sehr dunkler Film, dessen Balken sich vom Bild kaum
 unterscheiden, bleibt beim letzten Stand. Und zum Beginn eines Films dauert es einige Sekunden, bis die Balken gesetzt sind.
@@ -703,6 +732,7 @@ AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
    und speichern. Oben erscheint „Home Assistant verbunden“.
 3. In Home Assistant taucht das Gerät **AmbiCam** auf, mit:
    - unter **Steuerung**: **AmbiCam** (Kamera an/aus, siehe unten), **Ambilight** (an/aus, nur die Ansteuerung des WLED-Streifens), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
+     **Helligkeitsverteilung** (Regler −1 bis 1 in 100 Stufen, siehe „Helligkeitsverteilung oben und unten“),
      **Glättungszeit**, **Weichzeichnung**, **Farbverstärkung** (Regler 0,5 bis 4 in 0,1er-Schritten),
      **Sättigung** und **Vibrance** (Regler 0,5 bis 2,5 in 0,1er-Schritten) und **Filmbalken erkennen**
      (die letzten drei standen früher unter „Konfiguration“)

@@ -15,6 +15,21 @@ import numpy as np
 CORNERS = ("top-left", "top-right", "bottom-right", "bottom-left")
 SIDES = ("top", "right", "bottom", "left")
 
+BALANCE_MIN, BALANCE_MAX = -1.0, 1.0
+BALANCE_STEP = 0.02  # 100 steps from -1 to 1
+
+
+def balance_weights(heights: np.ndarray, balance: float) -> np.ndarray:
+    """Brightness factor (0..1) of every LED for the top/bottom balance.
+
+    `heights` is 0 at the top edge of the TV and 1 at the bottom edge. Balance 0: all LEDs the same. Balance 1: the top
+    edge keeps its full brightness, the bottom edge goes dark (100 % top, 0 % bottom); in between, along the sides, the
+    brightness changes in a straight line. Balance -1 is the other way round. A value outside -1..1 counts as the limit.
+    """
+    b = float(np.clip(balance, BALANCE_MIN, BALANCE_MAX))
+    y = np.clip(np.asarray(heights, dtype=np.float64), 0.0, 1.0)
+    return np.clip(1.0 - max(b, 0.0) * y - max(-b, 0.0) * (1.0 - y), 0.0, 1.0)
+
 
 @dataclass(frozen=True)
 class LedLayout:
@@ -52,6 +67,29 @@ class LedLayout:
     def led_to_zone(self) -> np.ndarray:
         """Perimeter zone index for every strip LED."""
         return np.array([self.perimeter_index(i) for i in range(self.count)], dtype=np.int64)
+
+    def perimeter_heights(self) -> np.ndarray:
+        """Vertical position of every perimeter zone: 0 at the top edge of the TV, 1 at the bottom edge.
+
+        The top row is 0, the bottom row is 1, the zones of the sides run in a straight line in between.
+        """
+        out = np.zeros(self.count, dtype=np.float64)
+        for p in range(self.count):
+            if p < self.top:
+                out[p] = 0.0
+            elif p < self.top + self.right:
+                out[p] = (p - self.top + 0.5) / self.right  # right side: top → bottom
+            elif p < self.top + self.right + self.bottom:
+                out[p] = 1.0
+            else:
+                out[p] = 1.0 - (p - self.top - self.right - self.bottom + 0.5) / self.left  # left side: bottom → top
+        return out
+
+    def led_heights(self) -> np.ndarray:
+        """Vertical position (0 top … 1 bottom) of every strip LED."""
+        if self.count == 0:
+            return np.zeros(0, dtype=np.float64)
+        return self.perimeter_heights()[self.led_to_zone()]
 
     def side_of(self, perimeter_index: int) -> str:
         if perimeter_index < self.top:
