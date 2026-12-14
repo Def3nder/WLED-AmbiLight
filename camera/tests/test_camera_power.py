@@ -33,6 +33,7 @@ class PowerSource(FrameSource):
 
     can_power_down = True
     supports_controls = False
+    supports_colour_gains = True  # the white balance is mocked in the tests that need it (it needs a screen to measure)
 
     def __init__(self, frame=STANDARD, fps=60.0):
         self.frame, self.period = frame, 1.0 / fps
@@ -64,11 +65,6 @@ class PowerSource(FrameSource):
         self.events.append("up")
         self.cfgs.append(cfg)
         self.powered = True
-
-    def auto_white_balance(self, seconds=2.0):
-        if not self.powered:
-            raise RuntimeError("Die Kamera ist aus")
-        return [1.8, 1.6]
 
     def close(self):
         self.events.append("close")
@@ -252,8 +248,7 @@ class MeasurementsTest(CameraPowerBase):
         seen = []
         app._autodetect_corners = lambda progress: seen.append(("autodetect", app._holds)) or (None, None)
         app.autodetect_corners()
-        original = app.source.auto_white_balance
-        app.source.auto_white_balance = lambda seconds=2.0: seen.append(("awb", app._holds)) or original()
+        app._balance_on_screen = lambda: seen.append(("awb", app._holds)) or [1.8, 1.6]
         app.camera_auto_white()
         self.assertEqual([("autodetect", 1), ("awb", 1)], seen)  # one hold each, covering several captures and settings
         self.assertEqual(0, app._holds)
@@ -297,7 +292,10 @@ class MeasurementsTest(CameraPowerBase):
     def test_camera_white_balance_works_with_the_camera_off(self):
         app = self.start()
         self.off(app)
+        seen = []
+        app._balance_on_screen = lambda: seen.append((self.src.powered, app.camera_on)) or [1.8, 1.6]
         self.assertEqual([1.8, 1.6], app.camera_auto_white())
+        self.assertEqual([(True, True)], seen)  # switched on for it, and off again afterwards
         self.assertTrue(wait_until(lambda: not self.src.powered))
 
     def test_corner_detection_works_with_the_camera_off(self):
@@ -358,7 +356,7 @@ class WebTest(CameraPowerBase):
         self.assertTrue(wait_until(lambda: not self.get(server, "/api/status")["camera_on"]))
         status = self.get(server, "/api/status")
         self.assertFalse(status["config"]["camera_enabled"])
-        self.assertTrue(status["config"]["enabled"])  # the Ambilight switch is untouched
+        self.assertFalse(status["config"]["enabled"])  # the Ambilight switch follows (see test_switch_coupling)
         self.assertFalse(self.src.powered)
 
     def test_page_has_the_switch_and_the_chip(self):
@@ -366,7 +364,8 @@ class WebTest(CameraPowerBase):
         with open(path, encoding="utf-8") as f:
             html = f.read()
         self.assertIn('id="cameraEnabled"', html)
-        self.assertIn("camera_enabled: e.target.checked", html)
+        self.assertIn('$("#cameraEnabled").onchange = flip("camera_enabled");', html)
+        self.assertIn("[key]: e.target.checked", html)
         self.assertIn("Kamera aus (AmbiCam aus)", html)
         self.assertIn("cfg.camera_enabled", html)
 
@@ -414,8 +413,6 @@ class SourcesTest(unittest.TestCase):
             self.assertIsNone(src.cam)
             self.assertIsNone(src.read())
             src.apply_controls(Config(exposure_us=8000))  # no crash, nothing set
-            with self.assertRaises(RuntimeError):
-                src.auto_white_balance()
             src.power_down()  # twice is fine
             src.power_up(Config(exposure_us=2000))
             self.assertEqual(2, len(made))  # a new camera object

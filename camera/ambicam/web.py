@@ -198,7 +198,7 @@ def make_handler(app: Ambilight):
                         if gains is None:
                             return self._json(422, {"error": "Diese Kamera unterstützt das nicht"})
                         return self._json(200, {"colour_gains": gains, "shown": bool(app.cfg.tv_adb_host.strip()),
-                                                "colour_temperature": getattr(app.source, "last_colour_temperature", None)})
+                                                "balance": getattr(app, "last_balance", None)})
                     return self._json(400, {"error": "what = black | white | camera-awb"})
                 if path == "/api/test-sides":
                     app.test_sides(float(body.get("seconds", 5)))

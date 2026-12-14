@@ -112,7 +112,7 @@
       <div class="row">
         <button data-cal="black" title="Mit TV-Adresse zeigt der Pi das schwarze Bild selbst, sonst misst er, was der TV gerade zeigt">Schwarzwert messen</button>
         <button data-cal="white" title="Mit TV-Adresse zeigt der Pi das weiße Bild selbst, sonst misst er, was der TV gerade zeigt">Weißabgleich messen</button>
-        <button data-cal="camera-awb" class="camonly" title="Mit TV-Adresse zeigt der Pi das weiße Bild selbst">Kamera-Weißabgleich</button>
+        <button data-cal="camera-awb" class="camonly" title="Mit TV-Adresse zeigt der Pi das weiße Bild selbst. Gemessen wird nur im Bildschirm (nicht der Raum), die Ecken müssen festgelegt sein">Kamera-Weißabgleich</button>
         <button id="sides">LED-Seiten prüfen</button>
         <button id="wledInfo">WLED prüfen</button>
       </div>
@@ -354,8 +354,18 @@ $("#upsideDown").onclick = async () => {
     say("Bild um 180° gedreht. Gespeicherte Bildschirmecken wurden mitgedreht.", "ok");
   } catch (e) { say(e.message, "err"); }
 };
-$("#enabled").onchange = (e) => api("/api/config", {enabled: e.target.checked}).catch((err) => say(err.message, "err"));
-$("#cameraEnabled").onchange = (e) => api("/api/config", {camera_enabled: e.target.checked}).catch((err) => say(err.message, "err"));
+// Ambilight follows AmbiCam (and AmbiCam goes on with Ambilight): after a click both switches are read back from the server, and
+// while nothing is being changed they follow the real state (Home Assistant may switch them too)
+let switchBusy = 0;
+const syncSwitches = (cfg) => { if (!switchBusy) { $("#enabled").checked = cfg.enabled; $("#cameraEnabled").checked = cfg.camera_enabled; } };
+const flip = (key) => async (e) => {
+  switchBusy++;
+  try { await api("/api/config", {[key]: e.target.checked}); status = await api("/api/status"); }
+  catch (err) { say(err.message, "err"); }
+  finally { switchBusy--; if (status) syncSwitches(status.config); }
+};
+$("#enabled").onchange = flip("enabled");
+$("#cameraEnabled").onchange = flip("camera_enabled");
 
 // --- corners (kept in camera pixels, so zoom and layout changes do not matter) -----
 const names = ["oben links", "oben rechts", "unten rechts", "unten links"];
@@ -594,8 +604,9 @@ document.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => {
   say(hasTv ? `${name}: zeige das Testbild am TV und messe … (kann bis zu 15 s dauern)` : `${name}: messe …`);
   try {
     const r = await api("/api/calibrate", {what: b.dataset.cal});
-    const kelvin = r.colour_temperature ? ` (Kamera schätzt ca. ${r.colour_temperature} K)` : "";
-    say(`${name} gemessen: ${JSON.stringify(r[key])}${kelvin}` + (r.shown ? " (Testbild vom Pi gezeigt)"
+    const b = r.balance, how = b ? ` (nur am Bildschirm gemessen, ${b.rounds} Runde${b.rounds === 1 ? "" : "n"}: Rot/Grün ${b.red_to_green}, Blau/Grün ${b.blue_to_green}` +
+      (b.converged ? "" : ", noch nicht ganz neutral – Messung wiederholen") + ")" : "";
+    say(`${name} gemessen: ${JSON.stringify(r[key])}${how}` + (r.shown ? " (Testbild vom Pi gezeigt)"
         : " – ohne TV-Adresse wurde gemessen, was der TV gerade zeigt"), r.shown ? "ok" : "");
     if (b.dataset.cal === "camera-awb") { status = await api("/api/status"); setColourGains(status.config.colour_gains); }
   } catch (e) { say(e.message, "err"); }
@@ -679,6 +690,7 @@ async function poll() {
       else if (ms.error) { mq.textContent = "MQTT: " + ms.error; mq.className = "chip bad"; }
       else { mq.textContent = "MQTT: verbinde …"; mq.className = "chip"; }
     }
+    syncSwitches(status.config);
     $("#drift").hidden = !(status.drift && status.drift.moved);
     const pc = status.profile_check || {state: "none", messages: []}, chip = $("#profileChip");
     chip.hidden = pc.state !== "mismatch";

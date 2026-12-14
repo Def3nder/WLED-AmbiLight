@@ -293,9 +293,16 @@ Verstärkungen und ihrer Farbabstimmung ableitet. Man kann sie lesen, aber nicht
 
 - **Felder:** Unter „Kamera“ stehen jetzt „Weißabgleich: Rot-Verstärkung“ und „Blau-Verstärkung“.
   Eine zu hohe Rot-Verstärkung macht das Bild wärmer (rötlicher), eine zu hohe Blau-Verstärkung kälter.
-- **Einfacher:** Der Knopf **„Kamera-Weißabgleich“** (TV zeigt Weiß) misst beide Werte und
-  trägt sie ein. Die Meldung nennt danach die geschätzte Farbtemperatur in Kelvin, nur zur
-  Information.
+- **Einfacher:** Der Knopf **„Kamera-Weißabgleich“** (TV zeigt Weiß) stellt beide Werte ein und
+  trägt sie ein. **Gemessen wird nur im Inneren des Bildschirms**, in demselben Bereich wie bei allen anderen Messungen, und nicht
+  im ganzen Bild: Die eingebaute Automatik der Kamera wertete früher das **ganze Bild** aus, sodass Lampen, Wand und Holz im Raum
+  das Ergebnis bestimmten (der TV kam dann bläulich an, bei einem Wert wie Rot 1,5 und Blau 2,8). Jetzt zeigt der Pi Weiß, misst
+  Rot/Grün und Blau/Grün des Bildschirms und passt Rot- und Blau-Verstärkung in einigen Runden an, bis das Weiß neutral ist (innerhalb
+  von 2 %). Die Meldung nennt die Runden und die Verhältnisse. Die **Ecken müssen festgelegt sein**.
+- **Belichtung dabei:** Weiß darf nicht überstrahlen, sonst ist die Messung wertlos (ein abgeschnittener Kanal lässt sich nicht
+  ausgleichen). Ist Weiß bei deiner Belichtung überstrahlt, misst AmbiCam **kurz mit kürzerer Belichtung** (halbiert bis zu fünfmal)
+  und stellt danach alles wieder auf deine Einstellung. Deine Belichtung ändert sich dadurch nicht, die Gains sind davon unabhängig.
+  Klappt es bei keiner Belichtung, steht in der Meldung, dass Weiß überbelichtet ist; ist der Bildschirm zu dunkel, steht das dort.
 - **Feinarbeit:** Was dann an Farbstich bleibt, gleichen Weißabgleich in der Software und das
   Farbprofil aus. Bei der USB-Webcam dagegen gibt es einen echten Kelvin-Regler.
 
@@ -313,10 +320,13 @@ Der Pi schaltet die Testbilder per adb selbst auf dem TV und misst alles in etwa
 1. TV einschalten, falls er im Standby ist.
 2. Weißes und schwarzes Testbild zeigen. Der Bildschirm ist das, was sich zwischen beiden
    ändert. Das funktioniert unabhängig von Raumlicht, Möbeln und Personen.
-3. Schwarzwert und Weißabgleich aus denselben beiden Bildern bestimmen.
-4. Selbsttest mit den farbigen Rändern. Hängt die Kamera kopfüber, korrigiert AmbiCam
+3. Bei der **Pi-Kamera:** den **Kamera-Weißabgleich nur auf dem Bildschirm** einstellen (Rot- und Blau-Verstärkung, siehe „Weißabgleich
+   der Pi-Kamera“; dafür müssen die Ecken schon bekannt sein, deshalb kommt er nach Schritt 2), danach Weiß und Schwarz noch einmal
+   messen, weil sich die Kamera dabei verändert hat.
+4. Schwarzwert und Weißabgleich in der Software aus den beiden Bildern bestimmen.
+5. Selbsttest mit den farbigen Rändern. Hängt die Kamera kopfüber, korrigiert AmbiCam
    die Ecken selbst.
-5. TV zurück auf den Startbildschirm, bzw. wieder in den Standby, wenn er aus war.
+6. TV zurück auf den Startbildschirm, bzw. wieder in den Standby, wenn er aus war.
 
 Einrichtung:
 - Am TV unter *Entwickleroptionen* „USB-Debugging“ einschalten (wie für die Tests).
@@ -746,12 +756,20 @@ nicht sicher wiederherstellen. Das Aufwecken dauert die eingestellte „Wartezei
 
 ## Kamera ausschalten (Schalter „AmbiCam“)
 
-Es gibt zwei unabhängige Schalter, in der Weboberfläche und in Home Assistant (dort unter „Steuerung“):
+Es gibt zwei Schalter, in der Weboberfläche und in Home Assistant (dort unter „Steuerung“):
 
 | Schalter | Wirkung |
 |---|---|
 | **Ambilight** | Ansteuerung des **WLED-Streifens**: aus = es wird nichts mehr an WLED gesendet, der Streifen kehrt zu seinem eigenen Effekt zurück. Die Kamera läuft dabei weiter. |
 | **AmbiCam** | die **Kamera** und die Bildauswertung: aus = die Kamera ist **ganz abgeschaltet**. |
+
+**Ambilight folgt AmbiCam.** Ohne Kamera gibt es nichts zu senden, ein Ambilight, das „an“ ist und nichts zeigt, ergibt keinen Sinn:
+
+- **AmbiCam aus → Ambilight geht auch aus** (in der Weboberfläche und in Home Assistant, beide Schalter springen).
+- **AmbiCam wieder an → Ambilight geht wieder an**, **wenn es vorher an war**. War es vorher schon aus (oder hast du es von Hand ausgeschaltet),
+  bleibt es aus.
+- **Ambilight an, während AmbiCam aus ist → AmbiCam geht an**, damit der Schalter nichts Falsches anzeigt.
+- Ein gespeicherter Zustand „AmbiCam aus, Ambilight an“ (aus älteren Versionen) wird beim Start zu „beide aus“.
 
 Ist **AmbiCam aus**, wird die Kamera nach etwa 3 Sekunden komplett freigegeben: kein Bild, keine Bildverarbeitung, die Pi-Kamera wird
 geschlossen und die USB-Kamera losgelassen (bei den meisten Webcams geht dann auch die Leuchte aus). Das spart Strom und Wärme am Pi und macht die Kamera

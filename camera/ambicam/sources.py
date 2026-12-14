@@ -14,6 +14,7 @@ class FrameSource:
     """read() returns the next BGR frame (blocking up to one frame period) or None."""
 
     supports_controls = False
+    supports_colour_gains = False  # red/blue gains of the white balance can be set (and are used by cfg.colour_gains)
     kind = "other"  # "pi", "usb" or "other": decides which camera settings the web UI shows
     notes: list[str] = []  # what the camera could not be set to (shown in the web UI)
     gain_key: str | None = None  # name of the gain setting in the config, if the camera has one
@@ -46,9 +47,9 @@ class PiCameraSource(FrameSource):
     """Raspberry Pi camera via picamera2 with fixed exposure, gain, white balance and focus."""
 
     supports_controls = True
+    supports_colour_gains = True
     kind = "pi"
     gain_key = "analogue_gain"
-    last_colour_temperature: int | None = None  # in Kelvin, after the last one-shot white balance
 
     def gain_range(self) -> tuple[float, float]:
         try:
@@ -120,19 +121,6 @@ class PiCameraSource(FrameSource):
         except ImportError:
             pass
         self.cam.set_controls(controls)
-
-    def auto_white_balance(self, seconds: float = 2.0) -> list[float]:
-        """Let the camera's AWB settle once (TV shows white) and keep the result fixed."""
-        if self.cam is None:
-            raise RuntimeError("Die Kamera ist aus")
-        self.cam.set_controls({"AwbEnable": True})
-        time.sleep(seconds)
-        meta = self.cam.capture_metadata()
-        gains = meta.get("ColourGains", (1.8, 1.6))
-        temperature = meta.get("ColourTemperature")  # what the camera estimated; it can only be read, not set
-        self.last_colour_temperature = int(temperature) if temperature else None
-        self.cam.set_controls({"AwbEnable": False, "ColourGains": gains})
-        return [float(gains[0]), float(gains[1])]
 
     def read(self) -> np.ndarray | None:
         return None if self.cam is None else self.cam.capture_array("main")

@@ -32,6 +32,13 @@ TARGET_TIMEOUT = 2.0  # s without camera colors: stop sending, WLED falls back t
 KEEPALIVE = 1.0  # s between packets once the colors have settled
 MAX_BOOSTED_EXPOSURE_US = 250_000  # the longest exposure used for corner detection
 DRIFT_INTERVAL = 30.0  # s between checks whether the camera has moved
+BALANCE_CLIP = 235.0           # white at the screen may not be brighter than this for the white balance (no clipped channel)
+BALANCE_MIN_GREEN = 30.0       # and not darker (green) than this
+BALANCE_MIN_EXPOSURE_US = 100  # the shortest exposure tried for it
+BALANCE_ROUNDS = 6
+BALANCE_TOLERANCE = 0.02       # red/green and blue/green of the white within 2 % of each other
+BALANCE_POWER = 1.9            # the gain acts on the light, the picture is about gamma 2.2: a little less than that damps the steps
+BALANCE_MIN_GAIN, BALANCE_MAX_GAIN = 0.3, 8.0
 DRIFT_SCREEN_DARK = 30.0  # mean brightness of the rectified screen below which the TV counts as off
 CAMERA_OFF_DELAY = 3.0  # s with AmbiCam switched off before the camera is really switched off (no restart on a quick on/off)
 CAMERA_IDLE_POLL = 0.5  # s: how often the switched-off camera loop looks whether it should start again (a switch wakes it at once)
@@ -49,6 +56,9 @@ class Ambilight(threading.Thread):
         self.sender = WledSender()
         self.letterbox = LetterboxDetector()
         self.dark_tone = DarkToneStabilizer()
+        self._ambilight_was_on = False  # Ambilight was on when AmbiCam was switched off: it goes on again with it
+        if not cfg.camera_enabled and cfg.enabled:
+            cfg.enabled = False  # a stored state that makes no sense: nothing to send without a camera
         self.listeners: list[Callable[[set[str]], None]] = []
         self.mqtt = None  # set by the Home Assistant bridge
         self._halt = threading.Event()
@@ -115,10 +125,37 @@ class Ambilight(threading.Thread):
         if self.cfg_path:
             self.cfg.save(self.cfg_path)
 
+    def _follow_switches(self, changed: set[str]) -> set[str]:
+        """Ambilight (the output to WLED) follows AmbiCam (the camera): without a camera there is nothing to send.
+
+        * AmbiCam off: Ambilight goes off too, and comes back with AmbiCam if it was on before.
+        * Ambilight on while AmbiCam is off: AmbiCam goes on (an Ambilight that is "on" and shows nothing makes no sense).
+        * Ambilight switched off by hand: it stays off when AmbiCam goes on again.
+        Returns the keys this changed beyond `changed`.
+        """
+        cfg, extra = self.cfg, set()
+        if "camera_enabled" in changed and not cfg.camera_enabled:
+            if cfg.enabled:
+                self._ambilight_was_on = True
+                cfg.enabled = False
+                extra.add("enabled")
+        elif "camera_enabled" in changed and cfg.camera_enabled:
+            if self._ambilight_was_on and not cfg.enabled:
+                cfg.enabled = True
+                extra.add("enabled")
+            self._ambilight_was_on = False
+        elif "enabled" in changed:
+            self._ambilight_was_on = False  # the user decided; AmbiCam does not take it back
+            if cfg.enabled and not cfg.camera_enabled:
+                cfg.camera_enabled = True
+                extra.add("camera_enabled")
+        return extra
+
     def update_config(self, changes: dict) -> set[str]:
         with self.lock:
             flips_before = (self.cfg.flip_horizontal, self.cfg.flip_vertical)
             changed = self.cfg.update(changes)
+            changed |= self._follow_switches(changed)
             if changed & FLIP_KEYS and "corners" not in changed:
                 self._turn_corners_with_flip(flips_before)
                 changed.add("corners")
@@ -363,15 +400,72 @@ class Ambilight(threading.Thread):
         return gains, shown
 
     def camera_auto_white(self, show_white: bool = False) -> list[float] | None:
-        """Let the camera settle its white balance on a white screen. `show_white`: show it via adb first."""
-        if not hasattr(self.source, "auto_white_balance"):
+        """Set the red/blue gains of the camera so that the white of the SCREEN is neutral. `show_white`: show it via adb first.
+
+        Only the inner part of the screen is measured (the same area as every other measurement). The camera's own automatic
+        white balance looks at the whole picture, and the room around the TV (lamps, wall, wood) decides its result there;
+        that made the TV come out blue. The details of the last run are in `self.last_balance`.
+        """
+        if not self.source.supports_colour_gains:
             return None
         with self.camera_needed():
             if show_white:
-                gains, _ = calibration.with_test_picture(self, calibration.PATTERN_WHITE, self.source.auto_white_balance)
+                gains, _ = calibration.with_test_picture(self, calibration.PATTERN_WHITE, self._balance_on_screen)
             else:
-                gains = self.source.auto_white_balance()
-        self.update_config({"colour_gains": [round(g, 3) for g in gains]})
+                gains = self._balance_on_screen()
+        gains = [round(g, 3) for g in gains]
+        self.update_config({"colour_gains": gains})
+        return gains
+
+    def balance_exposures(self) -> list[int]:
+        """Exposures to try for the white balance, from the normal one down: white must not be clipped."""
+        e = int(self.cfg.exposure_us)
+        out = [e]
+        while out[-1] > BALANCE_MIN_EXPOSURE_US and len(out) < 6:
+            out.append(max(out[-1] // 2, BALANCE_MIN_EXPOSURE_US))
+        return out
+
+    def _balance_on_screen(self) -> list[float]:
+        cfg = self.cfg
+        if len(cfg.corners) != 4:
+            raise RuntimeError("Erst die Bildschirmecken festlegen")
+        if not self.source.supports_controls:
+            raise calibration.CalibrationError("Diese Kamera lässt sich nicht einstellen")
+        gains = [float(g) for g in cfg.colour_gains]
+        # 1. an exposure at which the white of the screen is not clipped (a clipped channel cannot be balanced). Only for the
+        #    measurement: the exposure of the settings stays what it is.
+        exposure = None
+        for e in self.balance_exposures():
+            with self.exposure_override(e):
+                white = calibration.measure_screen(self, 4)
+            if float(white.max()) < BALANCE_CLIP:
+                exposure = e
+                break
+        if exposure is None:
+            raise calibration.CalibrationError(
+                "Weiß ist auch bei der kürzesten Belichtung überbelichtet – Verstärkung der Kamera senken oder die Helligkeit des TV")
+        if float(white[1]) < BALANCE_MIN_GREEN:
+            raise calibration.CalibrationError("Der Bildschirm ist zu dunkel für den Weißabgleich – zeigt der TV Weiß?")
+        # 2. adjust red and blue until the white of the screen is neutral (a few rounds: the camera's tone curve is not linear)
+        ratios = [1.0, 1.0, 1.0]
+        rounds = 0
+        with self.exposure_override(exposure):
+            for rounds in range(1, BALANCE_ROUNDS + 1):
+                rgb = calibration.measure_screen(self, 5)
+                ratios = [float(rgb[1] / max(rgb[0], 1e-3)), 1.0, float(rgb[1] / max(rgb[2], 1e-3))]  # what red / blue still miss
+                if max(abs(ratios[0] - 1.0), abs(ratios[2] - 1.0)) < BALANCE_TOLERANCE:
+                    break
+                for k, i in ((0, 0), (1, 2)):
+                    step = float(np.clip(ratios[i] ** BALANCE_POWER, 0.5, 2.0))
+                    gains[k] = float(np.clip(gains[k] * step, BALANCE_MIN_GAIN, BALANCE_MAX_GAIN))
+                self.source.apply_controls(dataclasses.replace(cfg, exposure_us=exposure, colour_gains=list(gains)))
+                time.sleep(cfg.exposure_settle_s)
+                self.capture_average(2)  # frames still in flight have the old gains
+        self.last_balance = {
+            "rounds": rounds, "converged": max(abs(ratios[0] - 1.0), abs(ratios[2] - 1.0)) < BALANCE_TOLERANCE,
+            "red_to_green": round(1.0 / ratios[0], 3), "blue_to_green": round(1.0 / ratios[2], 3),
+            "measured_at_us": int(exposure),
+        }
         return gains
 
     def _tv_ready(self):
@@ -658,7 +752,7 @@ class Ambilight(threading.Thread):
                 "camera_on": not self._camera_off,
                 "camera_controls": self.source.supports_controls,
                 "camera": {"kind": self.source.kind, "notes": list(self.source.notes),
-                           "auto_white_balance": hasattr(self.source, "auto_white_balance")},
+                           "auto_white_balance": bool(self.source.supports_colour_gains)},
                 "mqtt": self.mqtt.status() if self.mqtt is not None else {"enabled": False},
                 "drift": {k: v for k, v in self.drift.items() if k != "suggested"},
                 "color_profile": ({"created": self.cfg.color_profile.get("created"),

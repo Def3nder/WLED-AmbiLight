@@ -366,9 +366,6 @@ def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, pr
         progress("Weißes Testbild …")
         tv.show(PATTERN_WHITE)
         time.sleep(settle_s)
-        if hasattr(app.source, "auto_white_balance"):
-            progress("Kamera-Weißabgleich …")
-            app.camera_auto_white()
         white = app.capture_average(8)
 
         progress("Schwarzes Testbild …")
@@ -380,6 +377,19 @@ def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, pr
         corners = geometry.detect_screen_from_difference(white, black)
         if corners is None:
             raise CalibrationError("Bildschirm nicht gefunden – sieht die Kamera den TV, und zeigt er die Testbilder?")
+        if app.source.supports_colour_gains:
+            # the white balance of the camera is set on the screen only, so the corners have to be known first; the camera
+            # changes with it, so white and black are measured again afterwards
+            app.set_corners(corners)
+            progress("Kamera-Weißabgleich (nur Bildschirm) …")
+            tv.show(PATTERN_WHITE)
+            time.sleep(settle_s)
+            app.camera_auto_white()
+            white = app.capture_average(8)
+            progress("Schwarzes Testbild …")
+            tv.show(PATTERN_BLACK)
+            time.sleep(settle_s)
+            black = app.capture_average(8)
         matrix = geometry.homography(corners)
         black_rgb = _inner_mean(geometry.rectify(black, matrix))
         white_rgb = _inner_mean(geometry.rectify(white, matrix))

@@ -21,25 +21,10 @@ from ambicam.sources import SIM_CORNERS, SimulatedRoom  # noqa: E402
 from ambicam.web import serve  # noqa: E402
 
 
-class RoomWithAwb(SimulatedRoom):
-    """A camera that has a one-shot white balance, like the Pi camera."""
-
-    def __init__(self, tv_calls, **kw):
-        super().__init__(**kw)
-        self.tv_calls = tv_calls
-        self.seen_when_called = None
-
-    def auto_white_balance(self, seconds=0.0):
-        self.seen_when_called = list(self.tv_calls)
-        return [1.7, 1.5]
-
-
-def setup(tv_host="192.168.1.77", awb=False):
+def setup(tv_host="192.168.1.77"):
     kw = dict(fps=60, wall=150, distractors=True)
-    room = RoomWithAwb([], **kw) if awb else SimulatedRoom(**kw)
+    room = SimulatedRoom(**kw)
     tv = FakeTv(room)
-    if awb:
-        room.tv_calls = tv.calls
     cfg = Config(corners=SIM_CORNERS.tolist(), tv_adb_host=tv_host, calibration_settle_s=0.15, tv_wake_wait_s=0.0,
                  leds_top=10, leds_right=6, leds_bottom=10, leds_left=6)
     app = Ambilight(cfg, None, room, send=False)
@@ -81,14 +66,6 @@ class MeasureButtonsTest(unittest.TestCase):
         self.assertFalse(shown)
         self.assertEqual([], tv.calls)
         self.assertEqual(3, len(value))
-
-    def test_camera_white_balance_runs_while_the_tv_shows_white(self):
-        self.app, tv, room = setup(awb=True)
-        gains = self.app.camera_auto_white(show_white=True)
-        self.assertEqual([1.7, 1.5], gains)
-        self.assertIn("show0", room.seen_when_called)  # the picture was up before the camera settled
-        self.assertEqual([1.7, 1.5], self.app.cfg.colour_gains)
-        self.assertEqual(["home", "sleep"], tv.calls[-2:])
 
     def test_adb_problem_reaches_the_caller_and_the_tv_is_not_left_on_a_test_picture(self):
         self.app, tv, _ = setup()
