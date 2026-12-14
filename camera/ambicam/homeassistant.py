@@ -18,6 +18,8 @@ from . import __version__
 from .colors import BLUR_LEVELS, GAIN_MAX, GAIN_MIN, SATURATION_MAX, SATURATION_MIN, VIBRANCE_MAX, VIBRANCE_MIN
 from .config import MQTT_KEYS
 from .darktone import DARK_TONE_MAX, DARK_TONE_MIN, DARK_TONE_STEP
+
+GAIN_KNEE_MAX, GAIN_KNEE_STEP = 100.0, 5.0  # slider "Verstärkung ab Helligkeit"
 from .layout import BALANCE_MAX, BALANCE_MIN, BALANCE_STEP
 
 log = logging.getLogger("ambicam.mqtt")
@@ -180,6 +182,9 @@ class HomeAssistantBridge:
         elif key == "dark_tone":
             steps = round(float(value) / DARK_TONE_STEP)  # whole steps only (0 … 1 in steps of 0.05)
             app.update_config({"dark_tone": round(max(DARK_TONE_MIN, min(steps * DARK_TONE_STEP, DARK_TONE_MAX)), 2)})
+        elif key == "gain_knee":
+            steps = round(float(value) / GAIN_KNEE_STEP)
+            app.update_config({"gain_knee": float(max(0.0, min(steps * GAIN_KNEE_STEP, GAIN_KNEE_MAX)))})
         elif key == "saturation":
             app.update_config({"saturation": round(max(SATURATION_MIN, min(float(value), SATURATION_MAX)), 2)})
         elif key == "color_gain":
@@ -236,6 +241,9 @@ class HomeAssistantBridge:
         entity("number", "dark_tone", "Dunkelton-Stabilisierung", command_topic=cmd("dark_tone"),
                state_topic=st("dark_tone"), min=DARK_TONE_MIN, max=DARK_TONE_MAX, step=DARK_TONE_STEP, mode="slider",
                icon="mdi:weather-night")
+        entity("number", "gain_knee", "Verstärkung ab Helligkeit", command_topic=cmd("gain_knee"),
+               state_topic=st("gain_knee"), min=0, max=GAIN_KNEE_MAX, step=GAIN_KNEE_STEP, mode="slider",
+               icon="mdi:brightness-auto")
         entity("select", "smoothing_mode", "Glättung", command_topic=cmd("smoothing_mode"),
                state_topic=st("smoothing_mode"), options=list(MODE_LABELS.values()), icon="mdi:sine-wave")
         entity("number", "smoothing_time", "Glättungszeit", command_topic=cmd("smoothing_time"),
@@ -259,6 +267,8 @@ class HomeAssistantBridge:
                payload_press="PRESS", entity_category="config", icon="mdi:target")
         entity("button", "calibrate_colors", "Farben automatisch kalibrieren", command_topic=cmd("calibrate_colors"),
                payload_press="PRESS", entity_category="config", icon="mdi:palette")
+        entity("binary_sensor", "profile_mismatch", "Farbprofil passt nicht", state_topic=st("profile_mismatch"),
+               payload_on="ON", payload_off="OFF", device_class="problem", entity_category="diagnostic")
         entity("binary_sensor", "camera_moved", "Kamera verschoben", state_topic=st("camera_moved"),
                payload_on="ON", payload_off="OFF", device_class="problem", entity_category="diagnostic")
         entity("sensor", "fps", "Kamera-Bildrate", state_topic=st("fps"), unit_of_measurement="fps",
@@ -284,6 +294,7 @@ class HomeAssistantBridge:
             "brightness": str(round(cfg.brightness * 100)),
             "brightness_balance": f"{cfg.brightness_balance:.2f}",
             "dark_tone": f"{cfg.dark_tone:.2f}",
+            "gain_knee": str(int(round(cfg.gain_knee))),
             "smoothing_mode": MODE_LABELS.get(cfg.smoothing_mode, cfg.smoothing_mode),
             "smoothing_time": str(round(cfg.smoothing_time_ms)),
             "saturation": f"{cfg.saturation:.2f}",
@@ -310,6 +321,7 @@ class HomeAssistantBridge:
             "wled": "ON" if wled else "OFF",
             "camera_on": "ON" if self.app.camera_on else "OFF",
             "camera_moved": "ON" if self.app.drift.get("moved") else "OFF",
+            "profile_mismatch": "ON" if self.app.profile_check.get("state") == "mismatch" else "OFF",
             "error": s.get("error") or self.app.sender.last_error or self.app.calibration.get("error") or "keiner",
         }
         for key, value in values.items():

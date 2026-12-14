@@ -174,8 +174,12 @@ def build_profile(measured, patches: tuple[Patch, ...] = PATCHES) -> tuple[Color
     return (profile if report["improved"] else None), report
 
 
-def make_stored(profile: ColorProfile, report: dict) -> dict:
-    """What goes into config.json: the profile plus the table the web UI shows."""
+def make_stored(profile: ColorProfile, report: dict, conditions: dict | None = None) -> dict:
+    """What goes into config.json: the profile plus the table the web UI shows, and the camera settings it was measured with
+    (`conditions`, see profilecheck.py): the profile is only valid for them."""
     summary = {k: report[k] for k in ("mean", "max", "groups", "worst", "warnings")}
-    return {"version": 1, "created": round(time.time()), **profile.to_dict(), "summary": summary,
-            "patches": report["patches"]}
+    stored = {"version": 1, "created": round(time.time()), **profile.to_dict(), "summary": summary,
+              "patches": report["patches"]}
+    if conditions:
+        stored["conditions"] = conditions
+    return stored

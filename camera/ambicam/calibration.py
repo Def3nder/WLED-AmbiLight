@@ -25,6 +25,7 @@ import numpy as np
 from . import geometry
 from .colorprofile import GRAY, PATCHES, WHITE_INDEX, build_profile, make_stored
 from .colors import ColorPipeline, white_gains
+from .profilecheck import capture_conditions
 
 log = logging.getLogger("ambicam.calibration")
 
@@ -480,8 +481,8 @@ def run_color_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8
         if profile is not None:
             # The default saturation boost (1.25) makes up for a washed-out camera; the profile already
             # corrects that, so keep the boost off unless the user raises it again.
-            app.update_config({"color_profile": make_stored(profile, report), "color_profile_enabled": True,
-                               "saturation": 1.0})
+            app.update_config({"color_profile": make_stored(profile, report, capture_conditions(app.cfg)),
+                               "color_profile_enabled": True, "saturation": 1.0})
         app.letterbox.reset()
         mean = report["mean"]
         result = {"applied": profile is not None, "mean": mean, "max": report["max"], "groups": report["groups"],

@@ -107,7 +107,9 @@ class FitTest(unittest.TestCase):
 class ConfigPipelineTest(unittest.TestCase):
     def test_profile_replaces_black_and_gains_and_is_hidden_from_the_web_config(self):
         profile, report = build_profile(camera(SENT))
-        cfg = Config(black_level_rgb=[50, 50, 50], white_gains_rgb=[2, 2, 2], saturation=1.0,
+        # the absurd black level would be taken off before the profile (that is the point of profile_black_subtract, see
+        # test_profile_fit); this test is about the white-balance gains, which the profile never uses
+        cfg = Config(black_level_rgb=[50, 50, 50], white_gains_rgb=[2, 2, 2], saturation=1.0, profile_black_subtract=False,
                      color_profile=make_stored(profile, report))
         app = Ambilight(cfg, None, SimulatedRoom(fps=30))
         pub = cfg.public_dict()

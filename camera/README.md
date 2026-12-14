@@ -333,6 +333,32 @@ Den Knopf gibt es auch in Home Assistant („Automatisch einmessen“).
 Der Schlüssel dafür liegt auf dem Pi unter `~/.android/`. Wer das nicht möchte, misst
 von Hand ein (siehe unten) und lässt die TV-Adresse leer.
 
+### Das Farbprofil und die Kamera-Einstellung (Warnung, Schwarzwert, Ausgleich)
+
+Das Farbprofil gilt nur für die **Kamera-Einstellung, mit der es gemessen wurde**. Läuft die Kamera später mit der doppelten
+Belichtung, ist jeder Rohwert größer, und das Profil liest ihn als hellere Farbe. Am stärksten fällt das im Dunkeln auf: Das Schwarz
+des Bildschirms (für die Kamera nie ganz schwarz) wird als dunkles Grau gelesen. Deshalb:
+
+- **Das Profil merkt sich seine Einstellung** (Belichtung, analoge Verstärkung, Weißabgleich-Gains der Kamera, bei der Webcam
+  Verstärkung und Farbtemperatur). Weichen sie später ab (mehr als etwa 15 % Empfindlichkeit, 10 % bei den Gains), erscheint oben
+  **„Farbprofil passt nicht zur Kamera-Einstellung“** (die Meldung sagt, was sich geändert hat), im Abschnitt des Profils steht ein
+  Hinweis, und in Home Assistant gibt es den Sensor **„Farbprofil passt nicht“** (Diagnose). Belichtung und analoge Verstärkung
+  werden zusammengezählt: halbe Belichtung bei doppelter Verstärkung ist dieselbe Empfindlichkeit. Auch ein erneuter
+  Kamera-Weißabgleich nach der Farbkalibrierung wird gemeldet.
+- **Ältere Profile** (vor dieser Funktion) kennen ihre Einstellung nicht. Dann steht „unbekannt“. Unter „Farben“ lässt sich die
+  Belichtung eintragen, bei der das Profil entstand (z. B. 1429 µs für 1/700 s); dabei wird angenommen, dass die analoge
+  Verstärkung dieselbe war wie jetzt. Nach der nächsten Farbkalibrierung ist sie gespeichert.
+- **Schwarzwert vor dem Farbprofil abziehen** (Standard an): Was die Kamera **jetzt** von einem schwarzen Bildschirm sieht
+  („Schwarzwert messen“), und zwar über das Schwarz hinaus, mit dem das Profil gebaut wurde, wird **vor** dem Profil abgezogen. Bisher
+  wurde der Schwarzwert mit einem Profil nicht benutzt. Ein Beispiel aus der Praxis: Der gemessene Schwarzwert war Grün 1,5, beim
+  Profil war er 0. Die Grau-Kennlinie macht aus roher Grün 1,5 den TV-Wert 14, mit der Farbverstärkung 3 wurden daraus 43: der
+  grünliche Boden in den dunklen Bildteilen. Mit dem Abzug ist er weg. Wurde der Schwarzwert unter denselben Bedingungen wie das Profil
+  gemessen, ändert sich nichts. Nach einer Änderung der Belichtung also „Schwarzwert messen“ wiederholen.
+- **Belichtungsunterschied ausgleichen** (Standard aus, Näherung): Rechnet die Rohwerte auf die Belichtung des Profils um
+  (Faktor (Belichtung des Profils ÷ jetzige)^(1/2,2), die Kamera-Kennlinie wird als Gamma 2,2 angenommen), sodass das Profil trotz anderer
+  Belichtung weiter passt. Das ist nur eine Näherung und **hilft nicht gegen überstrahlte Farben**: was die Kamera abgeschnitten hat, fehlt. Genauer ist es, bei der Belichtung neu
+  zu kalibrieren, mit der man fährt.
+
 ### Farben automatisch kalibrieren
 
 Der einfache Weiß-/Schwarzabgleich stellt nur zwei Punkte ein. Bei Pastelltönen und
@@ -649,6 +675,14 @@ verstellen die Kamera nicht (Belichtung und Verstärkung der Kamera stehen unter
   mehr Farbe, ohne dass alles grell wird. Unter 1 verblassen zuerst die blassen Farben, kräftige bleiben.
   Graue und weiße Bereiche bleiben immer grau und weiß.
 
+- **Verstärkung ab Helligkeit** (Standard 0 = überall gleich, Bereich 0 bis 100 in Schritten von 5) lässt die drei Regler **im
+  Dunkeln ausblenden**. Ein einfacher Faktor wie 3,0 macht aus Rauschen in dunklen Bildteilen das Dreifache und hebt den Boden
+  mit an, sodass „Schwarz“ als schwaches Olivgrün leuchtet. Mit dieser Grenze wirken Farbverstärkung, Sättigung und Vibrance
+  **voll erst ab dieser Helligkeit** (gemessen am größten Kanal) und darunter immer schwächer, bis sie fast nichts mehr tun. Kräftige
+  Farben bleiben kräftig, Dunkles bleibt dunkel, der Farbton bleibt erhalten, und von dunkel nach hell geht es ohne Sprung. Als
+  Anfang eignen sich **40 bis 60**. Das ist die Antwort auf „es muss kräftig sein, weil das Licht erst über die Wand wirkt“, ohne
+  dass der Rauschboden mitverstärkt wird. In Home Assistant steht der Regler unter „Steuerung“.
+
 Die Reihenfolge ist: Farbprofil (falls vorhanden), Farbverstärkung, Sättigung, Vibrance. Danach folgen
 die Weichzeichnung und die zeitliche Glättung. In Home Assistant stehen alle drei Regler unter „Steuerung“.
 Vibrance schaut nur darauf, **wie kräftig** eine Farbe ist, nicht auf den Farbton: Mittelkräftige Töne
@@ -838,6 +872,7 @@ python -m unittest discover -s tests
 | `ambicam/calibration.py` | Ein-Knopf-Einmessen und Farbkalibrierung: TV-Steuerung per adb, Messung, Selbsttest |
 | `ambicam/colorprofile.py` | Referenzfarben, Anpassung (Kennlinien + Farbmatrix), Fehlermessung mit Auslassen je einer Farbe |
 | `ambicam/darktone.py` | Dunkelton-Stabilisierung: dunkle LEDs übernehmen den Farbton der Umgebung, langsam |
+| `ambicam/profilecheck.py` | passt das Farbprofil noch zur Kamera-Einstellung? Vermerk, Warnung und Belichtungsausgleich |
 | `ambicam/colors.py` | Zonenmittel, Schwarzwert, Weißabgleich, Farbverstärkung, Sättigung, Vibrance, Weichzeichnung über die LEDs |
 | `ambicam/smoothing.py` | Glättung (Feder, adaptiv, exponentiell) und Flackerschutz |
 | `ambicam/homeassistant.py` | Home Assistant per MQTT Discovery |

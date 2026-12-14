@@ -42,6 +42,15 @@ class ColorPipeline:
        the pale colors fade first and strong ones stay. (It looks only at how vivid a color is, not at its hue:
        medium-vivid colors such as skin tones are changed too, just less than pastels.)
     4. zones below the black threshold go dark.
+
+    Around the profile:
+    * before it, the black of the screen is taken off: what the camera sees of a black screen NOW, beyond the black the profile
+      was built with (the "Schwarz" patch), would otherwise be read by the profile as a dark gray (the screen is never black for
+      a camera, and more exposure makes that worse),
+    * `input_scale` brings the raw values to what they were at the calibration when the camera runs with another exposure,
+    * `gain_knee`: gain, saturation and vibrance work fully only from this value of the largest channel up and fade out below
+      it (0 = everywhere the same). Dark values are mostly noise and a plain multiplier makes it bigger; bright colors keep
+      their strength.
     """
 
     def __init__(
@@ -53,6 +62,10 @@ class ColorPipeline:
         profile: ColorProfile | None = None,
         vibrance: float = 1.0,
         gain: float = 1.0,
+        gain_knee: float = 0.0,
+        input_scale: float = 1.0,
+        profile_black=None,
+        subtract_black: bool = False,
     ) -> None:
         self.black = np.asarray(black_rgb, dtype=np.float64)
         self.gains = np.asarray(gains_rgb, dtype=np.float64)
@@ -61,27 +74,48 @@ class ColorPipeline:
         self.profile = profile
         self.vibrance = float(vibrance)
         self.gain = float(gain)
+        self.gain_knee = max(float(gain_knee), 0.0)
+        self.input_scale = float(input_scale)
+        self.black_excess = np.zeros(3)  # the black of the screen beyond what the profile knows, in camera values
+        if profile is not None and subtract_black:
+            known = np.zeros(3) if profile_black is None else np.asarray(profile_black, dtype=np.float64)
+            self.black_excess = np.maximum(self.black * self.input_scale - known, 0.0)
+
+    def _ramp(self, x: np.ndarray) -> np.ndarray | None:
+        """0 for the darkest colors up to 1 at `gain_knee` (by the largest channel); None = no fade-out (everywhere 1)."""
+        if self.gain_knee <= 0.0 or not len(x):
+            return None
+        top = self.gain_knee
+        t = np.clip((x.max(axis=1) - 0.15 * top) / (0.85 * top), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
 
     def correct(self, rgb: np.ndarray) -> np.ndarray:
         """Float RGB 0..255 per zone/LED."""
         if self.profile is not None:
-            x = self.profile.apply(rgb)
+            raw = np.asarray(rgb, dtype=np.float64)
+            if self.input_scale != 1.0:
+                raw = np.clip(raw * self.input_scale, 0.0, 255.0)
+            if self.black_excess.any():
+                raw = np.maximum(raw - self.black_excess, 0.0)
+            x = self.profile.apply(raw)
         else:
             x = (np.asarray(rgb, dtype=np.float64) - self.black) * self.gains
             np.clip(x, 0.0, 255.0, out=x)
+        ramp = self._ramp(x)
         if self.gain != 1.0 and len(x):
-            x = x * self.gain
+            x = x * (self.gain if ramp is None else (1.0 + (self.gain - 1.0) * ramp)[:, None])
             peak = x.max(axis=1)
             over = peak > 255.0
             x[over] *= (255.0 / peak[over])[:, None]  # keep the hue: scale the whole color back instead of clipping channels
         if self.saturation != 1.0 and len(x):
             luma = x @ LUMA
-            x = luma[:, None] + (x - luma[:, None]) * self.saturation
+            sat = self.saturation if ramp is None else (1.0 + (self.saturation - 1.0) * ramp)[:, None]
+            x = luma[:, None] + (x - luma[:, None]) * sat
             np.clip(x, 0.0, 255.0, out=x)
         if self.vibrance != 1.0 and len(x):
             peak = x.max(axis=1)
             vividness = np.where(peak > 0, (peak - x.min(axis=1)) / np.maximum(peak, 1e-9), 0.0)  # 0 = gray, 1 = pure color
-            factor = 1.0 + (self.vibrance - 1.0) * (1.0 - vividness)
+            factor = 1.0 + (self.vibrance - 1.0) * (1.0 - vividness) * (1.0 if ramp is None else ramp)
             luma = x @ LUMA
             x = np.clip(luma[:, None] + (x - luma[:, None]) * factor[:, None], 0.0, 255.0)
         if len(x):

@@ -131,8 +131,8 @@ def make_handler(app: Ambilight):
                 if not profile:
                     return self._json(404, {"error": "Noch kein Farbprofil"})
                 return self._json(200, {"created": profile.get("created"), "summary": profile.get("summary"),
-                                        "patches": profile.get("patches"),
-                                        "enabled": app.cfg.color_profile_enabled})
+                                        "patches": profile.get("patches"), "conditions": profile.get("conditions"),
+                                        "check": app.profile_check, "enabled": app.cfg.color_profile_enabled})
             if path == "/api/wled-info":
                 try:
                     return self._json(200, app.wled_info())

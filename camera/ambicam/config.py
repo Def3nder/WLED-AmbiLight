@@ -56,6 +56,10 @@ class Config:
     brightness_balance: float = 0.0  # top/bottom: 0 = equal, 1 = only the top edge, -1 = only the bottom edge (-1..1)
     saturation: float = 1.25
     dark_tone: float = 0.0  # dark-tone stabilisation 0..1 (0 = off): very dark LEDs take their hue from the area around them
+    gain_knee: float = 0.0  # gain, saturation and vibrance fade out below this largest channel (0 = off, 0..100)
+    profile_black_subtract: bool = True  # take the black of the screen off before the profile (what it does not know of it)
+    exposure_compensation: bool = False  # even out a different exposure since the profile (approximation)
+    profile_exposure_us: int = 0  # exposure the profile was measured at, when it does not know (0 = unknown)
     color_gain: float = 1.0  # plain multiplier on the colors (software, not the camera); 1 = unchanged
     vibrance: float = 1.0  # like saturation, but pale colors gain more than vivid ones; 1 = off
     led_blur: int = 0  # soften along the strip: level 0..20 (0 = off), logarithmic, see colors.blur_sigma

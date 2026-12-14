@@ -21,6 +21,7 @@ from .config import CAMERA_KEYS, FLIP_KEYS, Config
 from .darktone import DarkToneStabilizer
 from .layout import balance_weights
 from .letterbox import LetterboxDetector
+from .profilecheck import check_profile, exposure_scale, profile_black
 from .smoothing import OutputStage, Smoother
 from .sources import FrameSource
 from .wled import WledSender, fetch_info, sides_pattern
@@ -91,8 +92,12 @@ class Ambilight(threading.Thread):
                 profile = ColorProfile.from_dict(c.color_profile)
             except (KeyError, ValueError, TypeError):
                 log.warning("Farbprofil in der Einstellung ist unbrauchbar und wird ignoriert")
+        self.profile_check = check_profile(c)  # does the profile still fit the camera settings (exposure, gains)?
+        scale = exposure_scale(self.profile_check) if c.exposure_compensation else 1.0
         self.colors = ColorPipeline(c.black_level_rgb, c.white_gains_rgb, c.saturation, c.black_threshold, profile,
-                                    c.vibrance, c.color_gain)
+                                    c.vibrance, c.color_gain, gain_knee=c.gain_knee, input_scale=scale,
+                                    profile_black=profile_black(c.color_profile) if c.color_profile else None,
+                                    subtract_black=c.profile_black_subtract)
         previous = None if self.smoother is None else self.smoother.current
         self.smoother = Smoother(c.smoothing_mode, c.smoothing_time_ms, c.smoothing_prefilter,
                                  c.spring_stiffness, c.spring_damping, c.scene_cut).seed(previous)
@@ -659,6 +664,8 @@ class Ambilight(threading.Thread):
                 "color_profile": ({"created": self.cfg.color_profile.get("created"),
                                    **self.cfg.color_profile.get("summary", {})}
                                   if self.cfg.color_profile else None),
+                "profile_check": {**self.profile_check, "black_excess": [round(float(v), 2) for v in self.colors.black_excess],
+                                  "scale": round(float(self.colors.input_scale), 3)},
                 "calibration": dict(self.calibration),
                 "config": self.cfg.public_dict(),
             }
