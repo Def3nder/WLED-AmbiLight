@@ -238,6 +238,7 @@ Da die App keinen Starter hat, erscheint sie nicht im Launcher; der Pi findet si
 | Dienst startet nicht, „Keine Raspberry-Pi-Kamera gefunden“ | Kamerakabel an beiden Enden prüfen (Pi 5: 22-Pin-Adapter), Pi stromlos stecken; `rpicam-hello --list-cameras`. Der Dienst probiert es 10-mal und gibt dann auf |
 | Dienst läuft, aber die Weboberfläche antwortet nicht | `journalctl -u ambicam -n 50`; Läuft noch ein Handstart? Die Kamera lässt sich nur einmal öffnen |
 | „Corrupt JPEG data“ im Protokoll (USB-Webcam) | gestörte USB-Verbindung: direkt am Pi, kurzes Kabel, kleinere Auflösung, Format YUYV; AmbiCam filtert die Zeile und zählt sie in der Weboberfläche |
+| Weboberfläche über `ambicam.local` zäh, Bilder kommen verspätet | früher hörte der Server nur auf IPv4, der Name hat aber auch eine IPv6-Adresse: der Browser wartete bei jedem Abruf etwa 300 ms, bevor er auf IPv4 auswich (gemessen: 315 ms statt 5 ms). Jetzt hört der Server auf beides; bei einer festen `web_bind`-Adresse (z. B. `127.0.0.1`) bleibt es bei IPv4 |
 | Vorschau ruckelt | die Kopfzeile zeigt Bildrate und Aussetzer: „Kamera ruckelt“ = Kamera oder USB-Verbindung; gleichmäßige Rate = Netzwerk zum Browser |
 | Einmessen: „TV per adb nicht erreichbar“ / „unauthorized“ | USB-Debugging am TV, IP-Adresse in den Einstellungen; die Abfrage „USB-Debugging zulassen?“ am TV mit „Immer zulassen“ bestätigen (Dienst läuft als `ralf`, der Schlüssel liegt in `~ralf/.android`) |
 | „Die Test-App … ist nicht installiert“ | APK installieren (siehe oben) |

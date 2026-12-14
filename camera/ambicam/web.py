@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import os
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -214,8 +215,32 @@ class _Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
 
 
+class _DualStackServer(_Server):
+    """Listens on IPv4 and IPv6 at once.
+
+    Why: the name ambicam.local (mDNS) points to an IPv4 *and* an IPv6 address. A server that only listens on IPv4 makes the
+    browser try IPv6 first, wait about 300 ms, and only then fall back to IPv4, and it does that for every new connection
+    (this server closes each connection after its answer). Measured on the Pi: 315 ms to connect instead of 5 ms, which made
+    the downscaled picture arrive late and flash.
+    """
+
+    address_family = socket.AF_INET6
+
+    def server_bind(self) -> None:
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)  # also accept IPv4 (as ::ffff:a.b.c.d)
+        super().server_bind()
+
+
 def serve(app: Ambilight, bind: str, port: int) -> ThreadingHTTPServer:
-    server = _Server((bind, port), make_handler(app))
+    handler = make_handler(app)
+    server = None
+    if bind in ("", "0.0.0.0") and socket.has_ipv6 and hasattr(socket, "IPV6_V6ONLY"):
+        try:
+            server = _DualStackServer(("::", port), handler)
+        except OSError as e:  # no IPv6 on this machine (or switched off): IPv4 only, as before
+            log.info("Kein IPv6 für die Weboberfläche (%s): nur IPv4", e)
+    if server is None:
+        server = _Server((bind, port), handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, name="web", daemon=True).start()
     return server
