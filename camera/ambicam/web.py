@@ -149,16 +149,9 @@ def make_handler(app: Ambilight):
                     corners, method = app.autodetect_corners()
                     note = getattr(app, "detect_note", "")
                     if corners is None:
-                        return self._json(422, {"error": "Bildschirm nicht gefunden – " + (note + " " if note else "") +
-                                                         "TV-Adresse (adb) eintragen, damit der TV ein weißes Testbild zeigt, "
-                                                         "oder den TV ausschalten und den Raum etwas aufhellen"})
-                    if method and method.startswith("weiß@"):
-                        how = f"TV zeigt Weiß, kurze Belichtung 1/{round(1e6 / int(method[5:]))} s"
-                    else:
-                        how = {"hell": "heller Bildschirm", "dunkel": "TV aus, dunkel vor heller Wand",
-                               "hell+lang": "heller Bildschirm, mit verlängerter Belichtung",
-                               "dunkel+lang": "TV aus, mit verlängerter Belichtung"}.get(method, method)
-                    return self._json(200, {"corners": app.cfg.corners, "method": how, "note": note})
+                        return self._json(422, {"error": calibration.detect_not_found_text(note)})
+                    return self._json(200, {"corners": app.cfg.corners,
+                                            "method": calibration.describe_detect_method(method), "note": note})
                 if path == "/api/calibrate-auto":
                     calibration.start(app)
                     return self._json(202, {"started": True})

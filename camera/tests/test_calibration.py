@@ -35,6 +35,17 @@ def edges_pattern():
 PATTERNS = {0: WHITE, 1: BLACK, 2: edges_pattern()}
 
 
+def tv_that_cannot_be_reached(app):
+    """A TV address is set, but the TV does not answer: corner detection then falls back to the screen as it looks
+    (the detection itself needs an address: it rests on a full-screen white picture)."""
+    class Unreachable:
+        def connect(self):
+            raise CalibrationError("TV per adb nicht erreichbar")
+
+    app.update_config({"tv_adb_host": "192.168.1.77"})
+    app.tv_factory = lambda: Unreachable()
+
+
 class FakeTv:
     """Stands in for AdbTv and switches what the simulated room's TV shows."""
 

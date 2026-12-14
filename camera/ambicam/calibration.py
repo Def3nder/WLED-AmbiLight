@@ -36,6 +36,9 @@ OVERLAY_TIMEOUT_S = 60  # the picture removes itself after this long unless it i
 OVERLAY_REFRESH_S = 20.0  # ... so it is refreshed this often while a measurement runs
 OVERLAY_WINDOW_WAIT_S = 3.0  # how long to wait for the overlay window to appear before giving up on it
 EXPECTED_EDGES = {"top": "red", "right": "green", "bottom": "blue", "left": "yellow"}
+DETECT_METHODS = {"hell": "heller Bildschirm", "dunkel": "TV aus, dunkel vor heller Wand",
+                  "hell+lang": "heller Bildschirm, mit verlängerter Belichtung",
+                  "dunkel+lang": "TV aus, mit verlängerter Belichtung"}
 
 
 class CalibrationError(Exception):
@@ -491,21 +494,52 @@ def run_color_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8
         return result
 
 
+def describe_detect_method(method: str | None) -> str:
+    """The way the screen was found (the `method` of `autodetect_corners`) in words."""
+    if method and method.startswith("weiß@"):
+        return f"TV zeigt Weiß, kurze Belichtung 1/{round(1e6 / int(method[5:]))} s"
+    return DETECT_METHODS.get(method, method)
+
+
+def detect_not_found_text(note: str = "") -> str:
+    return ("Bildschirm nicht gefunden – " + (note + " " if note else "") +
+            "Sieht die Kamera den ganzen TV, und zeigt er das weiße Testbild (adb, Test-App auf dem TV)?")
+
+
+def run_corner_detection(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0,
+                         progress=lambda step: None) -> dict:
+    """Only find the screen (the "Ecken automatisch erkennen" button), as a background run for Home Assistant.
+
+    `tv` is not used: the detection builds its own connection and shows the white picture as a window above the
+    running app. Without a TV address it stops with an error (it rests on that white picture).
+    """
+    progress("Suche den Bildschirm …")
+    corners, method = app.autodetect_corners(progress)
+    note = getattr(app, "detect_note", "")
+    if corners is None:
+        raise CalibrationError(detect_not_found_text(note))
+    return {"corners": [[round(float(x), 1), round(float(y), 1)] for x, y in app.cfg.corners],
+            "method": describe_detect_method(method), "note": note}
+
+
 def start(app, tv=None, kind: str = "basic") -> None:
     """Start a calibration in the background; progress and result appear in app.calibration.
 
     kind: "basic" (corners, black level, white balance), "colors" (reference colors → color profile),
-    "exposure" (best exposure time and gain) or "pastel" (how well the camera sees pastels, measuring only).
+    "exposure" (best exposure time and gain), "pastel" (how well the camera sees pastels, measuring only)
+    or "corners" (only find the screen).
     """
     from . import exposure  # imported late: exposure itself imports this module
 
     runners = {"basic": run_calibration, "colors": run_color_calibration,
-               "exposure": exposure.run_exposure_optimization, "pastel": exposure.run_pastel_check}
+               "exposure": exposure.run_exposure_optimization, "pastel": exposure.run_pastel_check,
+               "corners": run_corner_detection}
     if kind not in runners:
         raise ValueError(f"unbekannte Art des Einmessens: {kind!r}")
     if app.calibration.get("running"):
         raise CalibrationError("Einmessen läuft bereits")
-    tv = tv or app.tv_factory()
+    if kind != "corners":  # the corner run builds its own connection (and reports a missing TV address as its error)
+        tv = tv or app.tv_factory()
     app.calibration = {"running": True, "kind": kind, "step": "Starte …", "started": time.time()}
 
     def progress(step: str) -> None:

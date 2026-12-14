@@ -238,22 +238,26 @@ class Ambilight(threading.Thread):
 
     def _autodetect_corners(self, progress):
         self.detect_note = ""
-        if self.cfg.tv_adb_host.strip():
-            try:
-                # only the bright area has to be found: the test picture may be a window above the running app
-                found, exposure = calibration.with_test_picture(
-                    self, calibration.PATTERN_WHITE, lambda: self.detect_white_screen(progress), progress, overlay=True)[0]
-            except calibration.CalibrationError as e:
-                found, exposure = None, None
-                self.detect_note = f"Weißes Testbild nicht möglich ({e}) – suche ohne TV-Testbild."
-            else:
-                if found is None:
-                    self.detect_note = "Weiße Fläche nicht gefunden – suche ohne TV-Testbild."
-            if found is not None:
-                self.set_corners(found)
-                self.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
-                self._drift_hits = 0
-                return found, f"weiß@{exposure}"
+        if not self.cfg.tv_adb_host.strip():
+            # the detection rests on a full-screen white picture on the TV: without a way to show one it does not run
+            raise calibration.CalibrationError(
+                "TV-Adresse (adb) fehlt: Die Erkennung beruht auf einem vollflächig weißen Bild am TV "
+                "(Einstellungen → Ein-Knopf-Einmessen)")
+        try:
+            # only the bright area has to be found: the test picture may be a window above the running app
+            found, exposure = calibration.with_test_picture(
+                self, calibration.PATTERN_WHITE, lambda: self.detect_white_screen(progress), progress, overlay=True)[0]
+        except calibration.CalibrationError as e:
+            found, exposure = None, None
+            self.detect_note = f"Weißes Testbild nicht möglich ({e}) – suche ohne TV-Testbild."
+        else:
+            if found is None:
+                self.detect_note = "Weiße Fläche nicht gefunden – suche ohne TV-Testbild."
+        if found is not None:
+            self.set_corners(found)
+            self.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
+            self._drift_hits = 0
+            return found, f"weiß@{exposure}"
         corners, method = geometry.detect_screen_auto(self.capture_average(3))
         if corners is None:
             with self.long_exposure() as boosted:

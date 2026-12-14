@@ -432,10 +432,11 @@ Minuten lang wiederverwendet, damit das Durchklicken flott geht.
 
 ### Ecken automatisch erkennen
 
-**„Ecken automatisch erkennen“** findet den Bildschirm auf zwei Wegen, je nachdem, ob unter
-„Ein-Knopf-Einmessen“ eine **TV-Adresse** (adb) eingetragen ist.
+**„Ecken automatisch erkennen“** braucht die **TV-Adresse** (adb) unter „Ein-Knopf-Einmessen“: Die Erkennung
+beruht auf einem **vollflächig weißen Bild** am TV. Ohne Adresse läuft sie nicht und meldet
+„TV-Adresse (adb) fehlt“ (die Ecken lassen sich dann von Hand anklicken).
 
-**Mit TV-Adresse (empfohlen, am zuverlässigsten):** Der Pi lässt den TV **100 % Weiß** zeigen
+Der Pi lässt den TV **100 % Weiß** zeigen
 und belichtet die Kamera **kurz** (Standard 500 µs = 1/2000 s). Der Raum wird dabei fast schwarz,
 nur das Panel leuchtet. Die helle 16:9-Fläche ist der Bildschirm, unabhängig von Raumlicht, Wandfarbe
 und Möbeln. Damit nichts Falsches durchgeht, muss die Fläche
@@ -454,15 +455,11 @@ Zeigt sich nach ein paar Wochen, dass 1/2000 s bei deinem Panel zu dunkel oder z
 Wert unter „Kamera“ um.
 
 Klappt das nicht (adb nicht erreichbar, App auf dem TV fehlt, Fläche nicht gefunden), sucht AmbiCam
-wie ohne TV-Adresse weiter, und die Meldung sagt, warum das Testbild nicht geholfen hat.
+ersatzweise den Bildschirm, wie er gerade aussieht (heller Bildschirm, oder TV aus vor heller Wand), und
+die Meldung sagt, warum das Testbild nicht geholfen hat. Das ist nur dieser Rückfall; ganz ohne TV-Adresse
+gibt es ihn nicht.
 
-**Ohne TV-Adresse:**
-- **TV ausgeschaltet, Raum hell:** Der TV ist die schwarze 16:9-Fläche vor der hellen
-  Wand. Lautsprecher, Bilderrahmen, Fenster und Möbel fallen durch die Prüfung auf
-  Seitenverhältnis und rechte Winkel.
-- **TV zeigt das weiße Testbild** (von Hand gestartet): Das klappt auch abends im dunklen Raum.
-
-**Belichtungsfaktor (nur für den Weg ohne weißes Testbild):** Die Belichtung ist für einen hellen HDR-TV kurz eingestellt. Ist der TV aus und der
+**Belichtungsfaktor (nur für den Rückfall ohne weißes Testbild):** Die Belichtung ist für einen hellen HDR-TV kurz eingestellt. Ist der TV aus und der
 Raum dämmrig, sieht die Kamera dann auch die Wand fast schwarz, und der TV hebt sich nicht ab. Deshalb
 versucht die Erkennung es zuerst mit der normalen Belichtung. Findet sie nichts, **verlängert sie die
 Belichtung vorübergehend** um den Faktor „Belichtungsfaktor für die Ecken-Erkennung“ (Standard 16, höchstens
@@ -709,7 +706,10 @@ AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
      **Glättungszeit**, **Weichzeichnung**, **Farbverstärkung** (Regler 0,5 bis 4 in 0,1er-Schritten),
      **Sättigung** und **Vibrance** (Regler 0,5 bis 2,5 in 0,1er-Schritten) und **Filmbalken erkennen**
      (die letzten drei standen früher unter „Konfiguration“)
-   - **LED-Seiten prüfen** und **Automatisch einmessen** (Knöpfe)
+   - unter **Konfiguration**: die Knöpfe **Ecken automatisch erkennen**, **Automatisch einmessen** und **Farben automatisch kalibrieren**.
+     „Ecken automatisch erkennen“ läuft im Hintergrund (andere Regler bleiben bedienbar); ein Fehlschlag steht im Eintrag „Letzter Fehler“,
+     das Ergebnis auch in der Weboberfläche. Er braucht wie der Knopf der Weboberfläche die TV-Adresse (adb)
+   - **LED-Seiten prüfen** (Knopf)
    - **Diagnose:** Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, „WLED erreichbar“,
      „Kamera verschoben“ und „Letzter Fehler“
 

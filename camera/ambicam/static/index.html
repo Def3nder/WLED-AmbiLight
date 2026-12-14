@@ -72,7 +72,7 @@
         <button class="primary" id="saveCorners" disabled>Ecken übernehmen</button>
         <button id="zoom">Zoom auf Bildschirm</button>
         <button id="resetCorners">Ecken neu setzen</button>
-        <button id="autodetect" title="Mit TV-Adresse (adb): der TV zeigt 100 % Weiß, die Kamera sucht die helle Fläche bei kurzer Belichtung. Ohne: TV aus bei hellem Raum oder TV zeigt Weiß">Ecken automatisch erkennen</button>
+        <button id="autodetect" title="Braucht die TV-Adresse (adb): der TV zeigt 100 % Weiß, die Kamera sucht die helle Fläche bei kurzer Belichtung">Ecken automatisch erkennen</button>
       </div>
     </section>
     <section>
@@ -472,8 +472,8 @@ function showColorResult(r) {
   else say(r.note || ("Profil nicht übernommen. " + warn), "err");
   loadProfile();
 }
-const KIND_LABEL = {basic: "Einmessen", colors: "Farbkalibrierung", exposure: "Belichtung optimieren", pastel: "Pastell-Prüfung"};
-const BUSY_BUTTONS = ["#calAuto", "#calColors", "#calExposure", "#calPastel"];
+const KIND_LABEL = {basic: "Einmessen", colors: "Farbkalibrierung", exposure: "Belichtung optimieren", pastel: "Pastell-Prüfung", corners: "Ecken erkennen"};
+const BUSY_BUTTONS = ["#calAuto", "#calColors", "#calExposure", "#calPastel", "#autodetect"];
 const setBusy = (b) => BUSY_BUTTONS.forEach((id) => $(id).disabled = b);
 function showCalibration(c) {
   if (c.running) {
@@ -487,6 +487,11 @@ function showCalibration(c) {
   if (c.kind === "colors") { showColorResult(c.result || {}); return; }
   if (c.kind === "exposure") { showExposureResult(c.result || {}); return; }
   if (c.kind === "pastel") { showPastelResult(c.result || {}); return; }
+  if (c.kind === "corners") {  // started from Home Assistant: show what the button of this page would have shown
+    const r = c.result || {};
+    pts = (status.config.corners || r.corners || []).map((p) => [...p]); edited = false; updateHint(); drawOverlay();
+    say(`Bildschirm erkannt (${r.method})` + (r.note ? " – " + r.note : ""), "ok"); return;
+  }
   const r = c.result || {};
   const extra = [r.note, r.warning].filter(Boolean).join(" · ");
   say((r.ok ? "Eingemessen: Ecken, Schwarzwert und Weißabgleich übernommen, Selbsttest bestanden." : "Eingemessen, aber Selbsttest auffällig.") + (extra ? " " + extra : ""), r.ok && !r.warning ? "ok" : "err");

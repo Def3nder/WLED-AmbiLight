@@ -303,6 +303,9 @@ class MeasurementsTest(CameraPowerBase):
     def test_corner_detection_works_with_the_camera_off(self):
         room = render_room(np.zeros((540, 960, 3), np.uint8), wall=160, distractors=True, seed=1)  # TV off, bright wall
         app = self.start(PowerSource(frame=room))
+        from test_calibration import tv_that_cannot_be_reached
+
+        tv_that_cannot_be_reached(app)  # the detection needs a TV address; the TV does not answer: fallback
         self.off(app)
         corners, method = app.autodetect_corners()
         self.assertEqual("dunkel", method)

@@ -124,7 +124,7 @@ Das Einmessen ist in [camera/README.md](camera/README.md#einmessen) beschrieben.
 | Funktion | Kurz | Details |
 |---|---|---|
 | Entzerrung | Vier Ecken des Bildschirms im Kamerabild → ein flaches 16:9-Bild, aus dem die Randzonen der LEDs gemittelt werden | [camera/README.md](camera/README.md#einmessen) |
-| Ecken automatisch erkennen | Der TV zeigt Weiß (als **Fenster über der laufenden App**, der Film läuft weiter), die Kamera sucht die helle Fläche bei kurzer Belichtung; ohne TV-Adresse: TV aus vor heller Wand | [Eckenerkennung](camera/README.md#der-tv-bleibt-wie-er-war-eckenerkennung) |
+| Ecken automatisch erkennen | Der TV zeigt Weiß (als **Fenster über der laufenden App**, der Film läuft weiter), die Kamera sucht die helle Fläche bei kurzer Belichtung; **braucht die TV-Adresse (adb)** | [Eckenerkennung](camera/README.md#der-tv-bleibt-wie-er-war-eckenerkennung) |
 | Warnung „Kamera verschoben“ | Prüft alle 30 s, ob der TV noch dort ist, wo die Ecken liegen | [camera/README.md](camera/README.md#warnung-kamera-verschoben) |
 | Ein-Knopf-Einmessen | Schwarzwert, Weißabgleich und Selbsttest mit farbigen Rändern über adb; erkennt auch eine kopfüber hängende Kamera | [camera/README.md](camera/README.md#ein-knopf-alles-automatisch-empfohlen) |
 | Farben automatisch kalibrieren | 36 Referenzfarben (Graustufen, Primärfarben, Pastelle, Hauttöne) werden gezeigt, gemessen und zu einer Korrektur aus Kennlinien und Farbmatrix zusammengesetzt; der Restfehler wird ehrlich mit Auslassen je einer Farbe geschätzt | [camera/README.md](camera/README.md#farben-automatisch-kalibrieren) |
@@ -145,7 +145,7 @@ Per MQTT Discovery erscheint ein Gerät **AmbiCam** (Mosquitto-Add-on oder ein a
 | Bereich | Einträge |
 |---|---|
 | **Steuerung** | **AmbiCam** (Kamera an/aus), **Ambilight** (WLED-Ansteuerung an/aus), Helligkeit, Glättung (Verfahren), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, Filmbalken erkennen |
-| **Konfiguration** | Knöpfe „Automatisch einmessen“ und „Farben automatisch kalibrieren“ |
+| **Konfiguration** | Knöpfe „Ecken automatisch erkennen“, „Automatisch einmessen“ und „Farben automatisch kalibrieren“ |
 | **Diagnose** | Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, Kamera aktiv, Kamera verschoben, WLED erreichbar, Letzter Fehler, Knopf „LED-Seiten prüfen“ |
 
 Der Schalter **AmbiCam** und der Schalter **Ambilight** sind unabhängig: „Ambilight“ steuert nur das Senden an WLED (die Kamera läuft weiter, z. B. für die Vorschau),

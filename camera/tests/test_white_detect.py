@@ -130,10 +130,13 @@ class WhiteDetectionTest(unittest.TestCase):
         self.app.autodetect_corners()
         self.assertEqual(["connect", "wake", "show0", "home", "sleep"], self.tv.calls)
 
-    def test_without_a_tv_address_nothing_is_shown_and_the_old_way_is_used(self):
+    def test_without_a_tv_address_it_refuses_and_touches_nothing(self):
         self.app.update_config({"tv_adb_host": ""})
-        corners, method = self.app.autodetect_corners()
-        self.assertEqual("dunkel", method)  # TV is off, wall bright
+        before = [list(p) for p in self.app.cfg.corners]
+        with self.assertRaises(CalibrationError) as ctx:
+            self.app.autodetect_corners()  # even though the room is bright and the TV off: no white picture, no detection
+        self.assertIn("TV-Adresse (adb) fehlt", str(ctx.exception))
+        self.assertEqual(before, self.app.cfg.corners)
         self.assertEqual([], self.tv.calls)
         self.assertEqual([], self.room.history)
 

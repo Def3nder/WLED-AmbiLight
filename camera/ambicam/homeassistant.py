@@ -188,10 +188,10 @@ class HomeAssistantBridge:
             app.update_config({"letterbox": value.upper() == "ON"})
         elif key == "test_sides":
             app.test_sides()
-        elif key in ("calibrate", "calibrate_colors"):
+        elif key in ("calibrate", "calibrate_colors", "calibrate_corners"):
             from . import calibration
 
-            calibration.start(app, kind="colors" if key == "calibrate_colors" else "basic")
+            calibration.start(app, kind={"calibrate_colors": "colors", "calibrate_corners": "corners"}.get(key, "basic"))
         else:
             raise ValueError("unbekannter Befehl")
         self.publish_state()  # echo, so Home Assistant shows the real value even if nothing changed
@@ -239,6 +239,8 @@ class HomeAssistantBridge:
                state_topic=st("letterbox"), icon="mdi:movie-open-outline")
         entity("button", "test_sides", "LED-Seiten prüfen", command_topic=cmd("test_sides"),
                payload_press="PRESS", entity_category="diagnostic")
+        entity("button", "calibrate_corners", "Ecken automatisch erkennen", command_topic=cmd("calibrate_corners"),
+               payload_press="PRESS", entity_category="config", icon="mdi:crop-free")
         entity("button", "calibrate", "Automatisch einmessen", command_topic=cmd("calibrate"),
                payload_press="PRESS", entity_category="config", icon="mdi:target")
         entity("button", "calibrate_colors", "Farben automatisch kalibrieren", command_topic=cmd("calibrate_colors"),

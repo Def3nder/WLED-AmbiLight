@@ -11,6 +11,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from test_calibration import tv_that_cannot_be_reached  # noqa: E402
 from test_usbcam import FakeCam, FakeCapture  # noqa: E402
 
 from ambicam import sources, usbcam  # noqa: E402
@@ -48,6 +49,7 @@ def dim_dark_room(**cfg_kw):
     cfg = Config(exposure_us=NORMAL, exposure_settle_s=0.05, leds_top=10, leds_right=6, leds_bottom=10, leds_left=6,
                  **cfg_kw)
     app = Ambilight(cfg, None, room, send=False)
+    tv_that_cannot_be_reached(app)  # the fallback without the white picture is what these tests are about
     app.start()
     return app, room
 
@@ -82,6 +84,7 @@ class CornerExposureTest(unittest.TestCase):
         room = ExposureAwareRoom(fps=60, wall=160, distractors=True)
         room.set_content(None, screen_on=False)
         self.app = Ambilight(Config(exposure_us=NORMAL, exposure_settle_s=0.05), None, room, send=False)
+        tv_that_cannot_be_reached(self.app)
         self.app.start()
         corners, method = self.app.autodetect_corners()
         self.assertEqual("dunkel", method)
