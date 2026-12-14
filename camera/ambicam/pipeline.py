@@ -680,9 +680,10 @@ class Ambilight(threading.Thread):
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])
         return buf.tobytes() if ok else None
 
-    def rectified_jpeg(self, scale: int = 3) -> bytes | None:
+    def rectified_jpeg(self, scale: int = 3, lines: bool = True) -> bytes | None:
         """The screen as the analysis sees it, with two horizontal lines at the detected top and bottom edge of the
-        picture (the film bars lie outside them). Vertical lines only appear when there are bars at the sides."""
+        picture (the film bars lie outside them). Vertical lines only appear when there are bars at the sides.
+        `lines=False`: the picture alone (the web page draws its own lines over it, inside the LED overview)."""
         with self.lock:
             rect = None if self.rect is None else self.rect.copy()
             active = self.active
@@ -692,12 +693,13 @@ class Ambilight(threading.Thread):
         h, w = img.shape[:2]
         x0, y0, x1, y1 = (int(v) * scale for v in active)
         yellow = (0, 220, 255)  # BGR
-        for y in (y0 + 1, y1 - 2):  # one line at each edge, kept inside the image so it never gets cut off
-            y = int(np.clip(y, 1, h - 2))
-            cv2.line(img, (0, y), (w - 1, y), yellow, 2)
-        if x0 > 0 or x1 < w:
-            for x in (x0 + 1, x1 - 2):
-                x = int(np.clip(x, 1, w - 2))
-                cv2.line(img, (x, 0), (x, h - 1), yellow, 2)
+        if lines:
+            for y in (y0 + 1, y1 - 2):  # one line at each edge, kept inside the image so it never gets cut off
+                y = int(np.clip(y, 1, h - 2))
+                cv2.line(img, (0, y), (w - 1, y), yellow, 2)
+            if x0 > 0 or x1 < w:
+                for x in (x0 + 1, x1 - 2):
+                    x = int(np.clip(x, 1, w - 2))
+                    cv2.line(img, (x, 0), (x, h - 1), yellow, 2)
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
         return buf.tobytes() if ok else None

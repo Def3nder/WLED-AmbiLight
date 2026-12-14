@@ -592,7 +592,8 @@ unten plötzlich hell werden und kurz darauf wieder dunkel. Deshalb entscheidet 
 nach wenigen Bildern. Sie steht in der Weboberfläche unter „Farben“ („Trägheit der Filmbalken-Erkennung“).
 
 **Anzeige des erkannten Rands:** In der Weboberfläche zeigen **zwei gelbe waagerechte Linien** den erkannten oberen und
-unteren Rand des Bildes, und zwar sowohl in der LED-Übersicht als auch im heruntergerechneten Bild darunter. Ohne Balken liegen
+unteren Rand des Bildes. Sie liegen in der **LED-Übersicht**, und zwar über dem **heruntergerechneten Bild**, das die
+Erkennung sieht und das **innerhalb des LED-Rings** gezeichnet wird (nicht mehr als eigenes Bild darunter). Ohne Balken liegen
 sie am oberen und unteren Bildrand; bei einem 21:9-Film wandern sie nach innen, und die LEDs folgen dem Bereich dazwischen. Gibt es
 Balken links und rechts, kommen dünne senkrechte Linien dazu.
 

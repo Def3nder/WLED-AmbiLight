@@ -117,7 +117,8 @@ def make_handler(app: Ambilight):
             if path == "/stream.mjpg":
                 return self._stream()
             if path == "/rectified.jpg":
-                img = app.rectified_jpeg()
+                lines = parse_qs(urlparse(self.path).query).get("lines", ["1"])[0] not in ("0", "false")
+                img = app.rectified_jpeg(lines=lines)
                 return self._send(200, img, "image/jpeg") if img else self._json(503, {"error": "Noch keine Ecken festgelegt"})
             if path == "/api/color-profile":
                 profile = app.cfg.color_profile

@@ -224,6 +224,33 @@ class EdgeLinesTest(unittest.TestCase):
         self.assertTrue(any(self.is_line(img[100:220, x:x + 1]) for x in range(70, 76)))  # at 24 * 3
         self.assertTrue(any(self.is_line(img[100:220, x:x + 1]) for x in range(500, 506)))  # at 168 * 3
 
+    def test_without_lines_it_is_the_picture_alone_in_the_same_size(self):
+        app = self.app_with((0, 12, 192, 96))
+        plain = cv2.imdecode(np.frombuffer(app.rectified_jpeg(3, lines=False), np.uint8), cv2.IMREAD_COLOR)
+        lined = self.decode(app)
+        self.assertEqual(lined.shape, plain.shape)
+        self.assertFalse(any(self.is_line(plain[y, 60:520]) for y in range(plain.shape[0])))
+        self.assertTrue(any(self.is_line(lined[y, 60:520]) for y in range(lined.shape[0])))
+
+    def test_the_web_address_offers_both(self):
+        from ambicam.web import serve
+
+        app = self.app_with((0, 12, 192, 96))
+        server = serve(app, "127.0.0.1", 0)
+        base = f"http://127.0.0.1:{server.server_address[1]}/rectified.jpg"
+        try:
+            def get(url):
+                with urllib.request.urlopen(url, timeout=10) as r:
+                    return cv2.imdecode(np.frombuffer(r.read(), np.uint8), cv2.IMREAD_COLOR)
+
+            with_lines, plain, plain2 = get(base), get(base + "?lines=0"), get(base + "?lines=false&t=5")
+            self.assertTrue(any(self.is_line(with_lines[y, 60:520]) for y in range(with_lines.shape[0])))
+            for img in (plain, plain2):
+                self.assertFalse(any(self.is_line(img[y, 60:520]) for y in range(img.shape[0])))
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_no_picture_no_image(self):
         app = Ambilight(Config(**LAYOUT), None, StillSource(np.zeros((10, 10, 3), np.uint8)), send=False)
         self.assertIsNone(app.rectified_jpeg())
@@ -243,6 +270,17 @@ class PageTest(unittest.TestCase):
         self.assertIn("tv.y + a[1] / rh * tv.h, tv.y + a[3] / rh * tv.h", self.html)
         self.assertIn("g.lineTo(tv.x + tv.w, yy)", self.html)
         self.assertNotIn("g.strokeRect(tv.x + a[0] / rw * tv.w", self.html)  # the old faint frame is gone
+
+    def test_the_downscaled_picture_sits_inside_the_led_ring_not_below_it(self):
+        self.assertNotIn('<img id="rect"', self.html)  # no separate picture under the LED overview any more
+        self.assertNotIn('$("#rect")', self.html)
+        self.assertIn("g.drawImage(rectImg, tv.x, tv.y, tv.w, tv.h)", self.html)  # drawn into the area inside the LEDs
+        self.assertIn("/rectified.jpg?lines=0", self.html)  # without its own lines: the canvas draws them
+        # the picture is drawn before the LEDs and the lines, so these stay visible on top of it
+        self.assertLess(self.html.index("g.drawImage(rectImg"), self.html.index('g.strokeStyle = "#ffdc00"'))
+        self.assertLess(self.html.index('g.strokeStyle = "#ffdc00"'), self.html.index("status.leds.forEach"))
+        # the canvas is as high as a 16:9 picture needs, so nothing is stretched
+        self.assertIn("(c.clientWidth - 52) * 9 / 16 + 52", self.html)
 
     def test_the_page_serves_the_field_and_the_value_survives_a_round_trip(self):
         from ambicam.web import serve
