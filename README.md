@@ -298,13 +298,14 @@ Nicht im Repository: `camera/config.json`, `camera/config.calibration.json` (ent
 - **Pi Camera Module 3** am Pi: läuft sehr gut, etwa **48 Bilder pro Sekunde** (Angabe aus dem Betrieb). Die Grenze liegt vermutlich nicht an der Kamera, sondern an der Bildverarbeitung auf dem Pi (rund 16 ms je Bild bei einer Einstellung von 60).
 - Kamera-Weg mit **USB-Webcam (Logitech C310)** am Pi: Betrieb von Hand, Weboberfläche, Home-Assistant-Anbindung mit allen Einträgen.
 - **`install.sh` auf einem echten Pi:** Die Installation ist durchgelaufen (Dienst, Pakete, sudo-Regel).
+- **`update.sh` auf einem echten Pi:** Das Update läuft per SSH ohne Eingabe eines sudo-Passworts durch, die sudo-Regel wirkt also wie vorgesehen.
 - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm („TV zeigt Weiß, kurze Belichtung 1/2000 s“).
 - Lesen des TV-Zustands, Fenster über dem Bildschirmschoner (er läuft weiter), Wiederherstellung von Standby und YouTube im Vollbild.
 
 **Noch nicht an der echten Hardware geprüft:**
 
 - das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“ (im Betrieb noch nicht ausprobiert)
-- `update.sh` **auf einem echten Pi** (nur in der Sandbox getestet); `install.sh` ist am Pi gelaufen, bestätigt ist aber nur „hat geklappt“, nicht jedes Detail (sudo-Regel, Neustart des Pi)
+- vom Pi-Betrieb nur grob bestätigt: `install.sh` „hat geklappt“ und `update.sh` läuft ohne Passwortabfrage; nicht einzeln geprüft sind der Rückfall bei einem fehlgeschlagenen Update und der automatische Start nach einem Neustart des Pi
 - Farbtreue, Spiegelungen und Verzögerung im Wohnzimmer; wie viel die Farbkalibrierung an der echten Kamera bringt (im Simulator sinkt der Farbfehler von ΔE 7,1 auf 0,7, ein Bestwert)
 - das Fenster über **Prime Video und Disney+** (Netflix ist bestätigt) und die verschlankte Test-App 0.2.0 auf dem TV (installiert ist noch die Vorgängerversion mit denselben Testbildern)
 - die Python-Version auf dem Pi: getestet ist mit Python 3.12 am PC, Raspberry Pi OS bringt meines Wissens 3.11 mit

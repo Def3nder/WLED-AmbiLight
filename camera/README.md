@@ -805,11 +805,12 @@ Alles Folgende gilt für den Stand dieses Repositorys; die Übersicht und die Gr
   - Pi mit **Pi Camera Module 3**: läuft sehr gut, etwa 48 Bilder pro Sekunde (die Bildverarbeitung liegt bei etwa 16 ms je Bild, das begrenzt die Rate vermutlich eher als die Kamera).
   - Pi mit **USB-Webcam (Logitech C310)**: Weboberfläche, Home-Assistant-Anbindung mit allen Einträgen, Eckenerkennung.
   - **`install.sh`** auf einem echten Pi: durchgelaufen.
+  - **`update.sh`** auf einem echten Pi: läuft per SSH ohne Eingabe eines sudo-Passworts durch (die sudo-Regel wirkt).
   - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm.
   - Das Lesen des TV-Zustands (Standby, Bildschirmschoner, App im Vordergrund), das Fenster über dem Bildschirmschoner (er läuft weiter) und die Wiederherstellung von Standby und YouTube.
 - **Noch nicht an der echten Hardware geprüft:**
   - das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“
-  - `update.sh` auf einem echten Pi (die Python-Version dort: getestet ist mit 3.12 am PC, Raspberry Pi OS bringt meines Wissens 3.11 mit; die Installation lief trotzdem durch)
+  - der Rückfall bei einem fehlgeschlagenen Update und der automatische Start des Dienstes nach einem Neustart des Pi (die Python-Version dort: getestet ist mit 3.12 am PC, Raspberry Pi OS bringt meines Wissens 3.11 mit; Installation und Update liefen trotzdem durch)
   - Farbtreue, Spiegelungen und Verzögerung im Wohnzimmer und wie groß der Gewinn der Farbkalibrierung an einer echten Kamera wird
   - das Fenster über Prime Video und Disney+ (Netflix ist bestätigt)
   - wie viel Strom und Wärme das Abschalten der Kamera spart
