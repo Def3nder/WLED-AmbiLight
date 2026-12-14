@@ -117,8 +117,13 @@ def make_handler(app: Ambilight):
             if path == "/stream.mjpg":
                 return self._stream()
             if path == "/rectified.jpg":
-                lines = parse_qs(urlparse(self.path).query).get("lines", ["1"])[0] not in ("0", "false")
-                img = app.rectified_jpeg(lines=lines)
+                qs = parse_qs(urlparse(self.path).query)
+                lines = qs.get("lines", ["1"])[0] not in ("0", "false")
+                try:  # 1 = the analysis resolution itself (small and quick to encode); the default 3 is for looking at it
+                    scale = max(1, min(int(qs.get("scale", ["3"])[0]), 6))
+                except ValueError:
+                    scale = 3
+                img = app.rectified_jpeg(scale=scale, lines=lines)
                 return self._send(200, img, "image/jpeg") if img else self._json(503, {"error": "Noch keine Ecken festgelegt"})
             if path == "/api/color-profile":
                 profile = app.cfg.color_profile

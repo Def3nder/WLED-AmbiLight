@@ -603,10 +603,16 @@ $("#wledInfo").onclick = async () => {
 };
 
 // --- live views ------------------------------------------------------------------
-const rectImg = new Image();  // the downscaled picture, drawn inside the LED ring (not as a separate picture below it)
+// The downscaled picture, drawn inside the LED ring. A finished image is copied into a buffer and the ring is always drawn
+// from that buffer: an <img> whose src was just changed draws nothing until the new picture has loaded, which made the
+// picture flash black on a slow connection.
+const rectImg = new Image(), rectBuf = document.createElement("canvas");
 let rectReady = false;
-rectImg.onload = () => { rectReady = true; if (status) drawLeds(); };
-rectImg.onerror = () => { rectReady = false; };
+rectImg.onload = () => {
+  rectBuf.width = rectImg.naturalWidth; rectBuf.height = rectImg.naturalHeight;
+  rectBuf.getContext("2d").drawImage(rectImg, 0, 0);
+  rectReady = true; if (status) drawLeds();
+};  // on an error the last good picture stays
 function drawLeds() {
   const c = $("#ledview"), s = devicePixelRatio;
   // as high as needed for a 16:9 picture inside the ring of LEDs (26 px margin all around)
@@ -616,7 +622,7 @@ function drawLeds() {
   g.fillStyle = "#0b0d10"; g.fillRect(0, 0, W, H);
   const L = status.layout, m = 26 * s, tv = {x: m, y: m, w: W - 2 * m, h: H - 2 * m};
   g.fillStyle = "#1b2027"; g.fillRect(tv.x, tv.y, tv.w, tv.h);
-  if (rectReady && status.config.corners.length === 4) { g.imageSmoothingEnabled = false; g.drawImage(rectImg, tv.x, tv.y, tv.w, tv.h); }
+  if (rectReady && status.config.corners.length === 4) { g.imageSmoothingEnabled = false; g.drawImage(rectBuf, tv.x, tv.y, tv.w, tv.h); }
   const a = status.active, [rw, rh] = status.rect_size;
   // two horizontal lines at the detected top and bottom edge of the picture (film bars lie outside them)
   g.strokeStyle = "#ffdc00"; g.lineWidth = 2 * s;
@@ -688,7 +694,8 @@ function refreshSnapshot() {
   $("#snap").src = q(`/stream.mjpg?fps=12&width=960&t=${Date.now()}${v}`);
 }
 function refreshImages() {  // the rectified picture is small and changes slowly: a few images per second are enough
-  if (status && status.config.corners.length === 4) rectImg.src = q("/rectified.jpg?lines=0&t=" + Date.now());
+  // a new request only when the last one is finished: a new src would cancel a picture that is still on its way
+  if (status && status.config.corners.length === 4 && rectImg.complete) rectImg.src = q("/rectified.jpg?lines=0&scale=1&t=" + Date.now());
   setTimeout(refreshImages, 500);
 }
 $("#snap").onerror = () => setTimeout(refreshSnapshot, 2000);  // the stream broke off (restart, network): reconnect

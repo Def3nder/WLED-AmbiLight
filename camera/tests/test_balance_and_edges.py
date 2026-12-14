@@ -251,6 +251,30 @@ class EdgeLinesTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_the_size_can_be_asked_for_and_is_limited(self):
+        from ambicam.web import serve
+
+        app = self.app_with((0, 12, 192, 96))
+        server = serve(app, "127.0.0.1", 0)
+        base = f"http://127.0.0.1:{server.server_address[1]}/rectified.jpg"
+        try:
+            def size(query):
+                with urllib.request.urlopen(base + query, timeout=10) as r:
+                    data = r.read()
+                img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+                return img.shape[1], img.shape[0], len(data)
+
+            small, normal = size("?lines=0&scale=1"), size("")
+            self.assertEqual((192, 108), small[:2])  # the resolution of the analysis itself
+            self.assertEqual((576, 324), normal[:2])  # the old size stays the default
+            self.assertLess(small[2] * 3, normal[2])  # and it is much less to load and to encode
+            self.assertEqual((1152, 648), size("?scale=99")[:2])  # limited
+            self.assertEqual((192, 108), size("?scale=0")[:2])
+            self.assertEqual((576, 324), size("?scale=abc")[:2])  # nonsense: the default, no error
+        finally:
+            server.shutdown()
+            server.server_close()
+
     def test_no_picture_no_image(self):
         app = Ambilight(Config(**LAYOUT), None, StillSource(np.zeros((10, 10, 3), np.uint8)), send=False)
         self.assertIsNone(app.rectified_jpeg())
@@ -274,11 +298,17 @@ class PageTest(unittest.TestCase):
     def test_the_downscaled_picture_sits_inside_the_led_ring_not_below_it(self):
         self.assertNotIn('<img id="rect"', self.html)  # no separate picture under the LED overview any more
         self.assertNotIn('$("#rect")', self.html)
-        self.assertIn("g.drawImage(rectImg, tv.x, tv.y, tv.w, tv.h)", self.html)  # drawn into the area inside the LEDs
-        self.assertIn("/rectified.jpg?lines=0", self.html)  # without its own lines: the canvas draws them
+        self.assertIn("g.drawImage(rectBuf, tv.x, tv.y, tv.w, tv.h)", self.html)  # drawn into the area inside the LEDs
+        self.assertIn("/rectified.jpg?lines=0&scale=1", self.html)  # no own lines (the canvas draws them), small size
         # the picture is drawn before the LEDs and the lines, so these stay visible on top of it
-        self.assertLess(self.html.index("g.drawImage(rectImg"), self.html.index('g.strokeStyle = "#ffdc00"'))
+        self.assertLess(self.html.index("g.drawImage(rectBuf"), self.html.index('g.strokeStyle = "#ffdc00"'))
         self.assertLess(self.html.index('g.strokeStyle = "#ffdc00"'), self.html.index("status.leds.forEach"))
+        # no flashing: the ring is drawn from a buffer that only ever holds a finished picture, never from the <img> that is
+        # loading, and a new request only starts when the previous one has finished
+        self.assertNotIn("g.drawImage(rectImg", self.html)
+        self.assertIn('rectBuf.getContext("2d").drawImage(rectImg, 0, 0)', self.html)
+        self.assertIn("rectImg.complete) rectImg.src", self.html)
+        self.assertNotIn("rectImg.onerror", self.html)  # an error keeps the last good picture (nothing throws it away)
         # the canvas is as high as a 16:9 picture needs, so nothing is stretched
         self.assertIn("(c.clientWidth - 52) * 9 / 16 + 52", self.html)
 
