@@ -17,6 +17,7 @@ import time
 from . import __version__
 from .colors import BLUR_LEVELS, GAIN_MAX, GAIN_MIN, SATURATION_MAX, SATURATION_MIN, VIBRANCE_MAX, VIBRANCE_MIN
 from .config import MQTT_KEYS
+from .darktone import DARK_TONE_MAX, DARK_TONE_MIN, DARK_TONE_STEP
 from .layout import BALANCE_MAX, BALANCE_MIN, BALANCE_STEP
 
 log = logging.getLogger("ambicam.mqtt")
@@ -176,6 +177,9 @@ class HomeAssistantBridge:
         elif key == "brightness_balance":
             steps = round(float(value) / BALANCE_STEP)  # whole steps only (-1 … 1 in 100 steps)
             app.update_config({"brightness_balance": round(max(BALANCE_MIN, min(steps * BALANCE_STEP, BALANCE_MAX)), 2)})
+        elif key == "dark_tone":
+            steps = round(float(value) / DARK_TONE_STEP)  # whole steps only (0 … 1 in steps of 0.05)
+            app.update_config({"dark_tone": round(max(DARK_TONE_MIN, min(steps * DARK_TONE_STEP, DARK_TONE_MAX)), 2)})
         elif key == "saturation":
             app.update_config({"saturation": round(max(SATURATION_MIN, min(float(value), SATURATION_MAX)), 2)})
         elif key == "color_gain":
@@ -229,6 +233,9 @@ class HomeAssistantBridge:
         entity("number", "brightness_balance", "Helligkeitsverteilung", command_topic=cmd("brightness_balance"),
                state_topic=st("brightness_balance"), min=BALANCE_MIN, max=BALANCE_MAX, step=BALANCE_STEP, mode="slider",
                icon="mdi:arrow-up-down")
+        entity("number", "dark_tone", "Dunkelton-Stabilisierung", command_topic=cmd("dark_tone"),
+               state_topic=st("dark_tone"), min=DARK_TONE_MIN, max=DARK_TONE_MAX, step=DARK_TONE_STEP, mode="slider",
+               icon="mdi:weather-night")
         entity("select", "smoothing_mode", "Glättung", command_topic=cmd("smoothing_mode"),
                state_topic=st("smoothing_mode"), options=list(MODE_LABELS.values()), icon="mdi:sine-wave")
         entity("number", "smoothing_time", "Glättungszeit", command_topic=cmd("smoothing_time"),
@@ -276,6 +283,7 @@ class HomeAssistantBridge:
             "enabled": "ON" if cfg.enabled else "OFF",
             "brightness": str(round(cfg.brightness * 100)),
             "brightness_balance": f"{cfg.brightness_balance:.2f}",
+            "dark_tone": f"{cfg.dark_tone:.2f}",
             "smoothing_mode": MODE_LABELS.get(cfg.smoothing_mode, cfg.smoothing_mode),
             "smoothing_time": str(round(cfg.smoothing_time_ms)),
             "saturation": f"{cfg.saturation:.2f}",

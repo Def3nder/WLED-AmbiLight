@@ -18,6 +18,7 @@ from . import calibration, geometry
 from .colorprofile import ColorProfile
 from .colors import ColorPipeline, blur_along_strip, blur_sigma, white_gains, zone_means
 from .config import CAMERA_KEYS, FLIP_KEYS, Config
+from .darktone import DarkToneStabilizer
 from .layout import balance_weights
 from .letterbox import LetterboxDetector
 from .smoothing import OutputStage, Smoother
@@ -46,6 +47,7 @@ class Ambilight(threading.Thread):
         self.lock = threading.RLock()
         self.sender = WledSender()
         self.letterbox = LetterboxDetector()
+        self.dark_tone = DarkToneStabilizer()
         self.listeners: list[Callable[[set[str]], None]] = []
         self.mqtt = None  # set by the Home Assistant bridge
         self._halt = threading.Event()
@@ -98,6 +100,7 @@ class Ambilight(threading.Thread):
         if self.layout.count and abs(c.brightness_balance) > 1e-9:
             weights = balance_weights(self.layout.led_heights(), c.brightness_balance)
         self.output = OutputStage(c.brightness, c.flicker_threshold, weights)
+        self.dark_tone.configure(c.dark_tone, self.layout.count)  # keeps its state, so changing another setting does not make it jump
         self._zones_key = None
         self.letterbox.delay_s = max(float(c.letterbox_delay_s), 0.0)
         if not c.letterbox:
@@ -624,8 +627,9 @@ class Ambilight(threading.Thread):
                 self._zones = layout.zones(rect.shape[1], rect.shape[0], cfg.depth_percent, self.active, cfg.inset_percent)
                 self._zones_key = key
             means = zone_means(rect, self._zones)
-            target = blur_along_strip(self.colors.correct(means[self.led_to_zone]), blur_sigma(cfg.led_blur))
             now = time.monotonic() if now is None else now
+            colors = self.dark_tone.apply(self.colors.correct(means[self.led_to_zone]), now)
+            target = blur_along_strip(colors, blur_sigma(cfg.led_blur))
             self.smoother.set_target(target, now)
             self._last_target = now
             return target

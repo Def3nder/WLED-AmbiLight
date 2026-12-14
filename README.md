@@ -130,6 +130,7 @@ Das Einmessen ist in [camera/README.md](camera/README.md#einmessen) beschrieben.
 | Farben automatisch kalibrieren | 36 Referenzfarben (Graustufen, Primärfarben, Pastelle, Hauttöne) werden gezeigt, gemessen und zu einer Korrektur aus Kennlinien und Farbmatrix zusammengesetzt; der Restfehler wird ehrlich mit Auslassen je einer Farbe geschätzt | [camera/README.md](camera/README.md#farben-automatisch-kalibrieren) |
 | Belichtung und Verstärkung optimieren | Sucht Belichtungszeit und Verstärkung so, dass die Kamera ausgenutzt wird und Pastellfarben nicht in der Sättigung untergehen (per Knopf, nie von selbst) | [camera/README.md](camera/README.md#belichtung-und-verstärkung-optimieren-knopf) |
 | Farbstufen | **Farbverstärkung** (0,5 bis 4), **Sättigung** und **Vibrance** (je 0,5 bis 2,5): rein in der Software, die Kamera wird nicht verstellt | [camera/README.md](camera/README.md#farbverstärkung-sättigung-und-vibrance) |
+| Dunkelton-Stabilisierung | Sehr dunkle LEDs übernehmen den Farbton ihrer helleren Umgebung (und der Stimmung des ganzen Bildes) und ändern ihn nur langsam; Helligkeit und helle LEDs bleiben unberührt. Gegen bläuliche Töne in dunklen Bildteilen | [camera/README.md](camera/README.md#dunkelton-stabilisierung) |
 | Helligkeitsverteilung | Regler von −1 bis 1 in 100 Stufen: gleicht aus, wenn z. B. über dem TV Licht an ist und die oberen LEDs heller scheinen müssen (0 = oben und unten gleich) | [camera/README.md](camera/README.md#helligkeitsverteilung-oben-und-unten) |
 | Weichzeichnung | Mischt jede LED mit ihren Nachbarn entlang des Streifens; 20 logarithmische Stufen (0 = aus) | [camera/README.md](camera/README.md#weichzeichnung-über-die-leds) |
 | Glättung | Feder (wie HyperHDR), adaptiv, exponentiell oder aus; Flackerschutz; läuft in eigenem Takt | [camera/README.md](camera/README.md#glättung) |
@@ -145,7 +146,7 @@ Per MQTT Discovery erscheint ein Gerät **AmbiCam** (Mosquitto-Add-on oder ein a
 
 | Bereich | Einträge |
 |---|---|
-| **Steuerung** | **AmbiCam** (Kamera an/aus), **Ambilight** (WLED-Ansteuerung an/aus), Helligkeit, Glättung (Verfahren), Helligkeitsverteilung (−1 bis 1), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, Filmbalken erkennen |
+| **Steuerung** | **AmbiCam** (Kamera an/aus), **Ambilight** (WLED-Ansteuerung an/aus), Helligkeit, Glättung (Verfahren), Helligkeitsverteilung (−1 bis 1), Dunkelton-Stabilisierung (0 bis 1), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, Filmbalken erkennen |
 | **Konfiguration** | Knöpfe „Ecken automatisch erkennen“, „Automatisch einmessen“ und „Farben automatisch kalibrieren“ |
 | **Diagnose** | Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, Kamera aktiv, Kamera verschoben, WLED erreichbar, Letzter Fehler, Knopf „LED-Seiten prüfen“ |
 

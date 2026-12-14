@@ -543,6 +543,36 @@ Für alle Verfahren gilt:
 Liefert die Kamera 2 s lang keine Farben, hört AmbiCam auf zu senden, und WLED kehrt
 zu seinem eigenen Effekt zurück.
 
+## Dunkelton-Stabilisierung
+
+In sehr dunklen Bildteilen liefert die Kamera nur wenige Zählwerte je Kanal, und der **Farbton** einer solchen Farbe ist größtenteils
+Rauschen: ein paar Zählwerte zu viel im Blaukanal, und aus „dunklem Orange“ (Feuer in der Nacht) wird „dunkles Blau“.
+Farbverstärkung, Sättigung und Vibrance machen dieses Rauschen noch größer. Der Farbton einer sehr dunklen LED ist also
+unzuverlässig, ihre **Helligkeit** (dass dort etwas Dunkles ist) dagegen nicht. Der Regler **„Dunkelton-Stabilisierung“**
+(0 bis 1, Standard 0 = aus; Weboberfläche unter „Farben“, Home Assistant unter „Steuerung“) nutzt genau das:
+
+- **Farbton aus der Umgebung.** Eine dunkle LED übernimmt den Farbton ihrer helleren Nachbarn: ein breiter Bereich entlang des Streifens
+  (der angrenzende Teil des Bildes, etwa 15 % der LED-Zahl als Breite), in dem helle Nachbarn mehr zählen als dunkle. Nur wo die
+  **ganze Umgebung praktisch schwarz** ist, gilt stattdessen die **Farbstimmung des gesamten Bildes** (ebenfalls nach Helligkeit gewichtet
+  und langsam nachgeführt). Die Streifenenden werden nicht zu einem Ring verbunden.
+- **Langsam.** Je dunkler eine LED ist, desto langsamer ändert sie ihren Farbton (bis etwa 1,5 Sekunden), eine helle LED folgt sofort.
+  Ein Szenenwechsel (starke Änderung der Helligkeit entlang des Streifens) setzt alles zurück.
+- **Als „dunkel“ gilt der größte Kanal**, nicht die Helligkeit: Ein volles Blau (0, 0, 255) hat nur wenig Helligkeit, ist aber eine hell
+  leuchtende LED und bleibt unberührt. Stärke 0 heißt: nichts ist dunkel, Stärke 1: bis zu einem größten Kanal von 120.
+
+Was der Regler **nicht** tut, damit die gewollten Unterschiede zwischen den LEDs bleiben:
+
+- Helle LEDs gehen **genau so** durch, wie sie ankamen (bis zum Bereich der dunklen Farben, davor weich ausblendend).
+- Die **Helligkeit (Luma) jeder LED bleibt erhalten**, auch bei den dunklen. Es ändert sich nur der Farbton, nicht, wie hell sie ist.
+- Stimmen die dunklen Nachbarn untereinander überein (ein dunkler blauer Nachthimmel), gilt ihr eigener Farbton: Das Gebiet behält seine Farbe.
+- Sitzt eine dunkle LED unmittelbar neben einem hellen Gebiet, ist nicht zu unterscheiden, ob ihr Blau Rauschen oder echt ist; dann
+  entscheidet der Regler: je höher, desto mehr bekommt sie den Farbton des hellen Nachbarn.
+
+Er sitzt nach der Farbkorrektur und vor der Weichzeichnung. Zum Anfang etwa **0,5** probieren. Wenn ein dunkles Gebiet, das wirklich
+bläulich sein soll, zu warm wird, den Wert senken. Hilft er nicht, liegt die Ursache woanders: zu starke Farbverstärkung (die ganz
+oder teilweise durch mehr Belichtung ersetzt werden könnte), ein schwaches Farbprofil bei Orange und Dunkel (Farbkalibrierung wiederholen)
+oder das Local Dimming des TV selbst.
+
 ## Helligkeitsverteilung oben und unten
 
 Zusätzlich zur **Helligkeit** gibt es den Regler **„Helligkeitsverteilung“** (Weboberfläche unter „Farben“, Home Assistant
@@ -734,6 +764,7 @@ AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
 3. In Home Assistant taucht das Gerät **AmbiCam** auf, mit:
    - unter **Steuerung**: **AmbiCam** (Kamera an/aus, siehe unten), **Ambilight** (an/aus, nur die Ansteuerung des WLED-Streifens), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
      **Helligkeitsverteilung** (Regler −1 bis 1 in 100 Stufen, siehe „Helligkeitsverteilung oben und unten“),
+     **Dunkelton-Stabilisierung** (Regler 0 bis 1 in 20 Stufen, siehe „Dunkelton-Stabilisierung“),
      **Glättungszeit**, **Weichzeichnung**, **Farbverstärkung** (Regler 0,5 bis 4 in 0,1er-Schritten),
      **Sättigung** und **Vibrance** (Regler 0,5 bis 2,5 in 0,1er-Schritten) und **Filmbalken erkennen**
      (die letzten drei standen früher unter „Konfiguration“)
@@ -806,6 +837,7 @@ python -m unittest discover -s tests
 | `ambicam/exposure.py` | Optimierung von Belichtung und Verstärkung, Pastell-Auswertung |
 | `ambicam/calibration.py` | Ein-Knopf-Einmessen und Farbkalibrierung: TV-Steuerung per adb, Messung, Selbsttest |
 | `ambicam/colorprofile.py` | Referenzfarben, Anpassung (Kennlinien + Farbmatrix), Fehlermessung mit Auslassen je einer Farbe |
+| `ambicam/darktone.py` | Dunkelton-Stabilisierung: dunkle LEDs übernehmen den Farbton der Umgebung, langsam |
 | `ambicam/colors.py` | Zonenmittel, Schwarzwert, Weißabgleich, Farbverstärkung, Sättigung, Vibrance, Weichzeichnung über die LEDs |
 | `ambicam/smoothing.py` | Glättung (Feder, adaptiv, exponentiell) und Flackerschutz |
 | `ambicam/homeassistant.py` | Home Assistant per MQTT Discovery |
