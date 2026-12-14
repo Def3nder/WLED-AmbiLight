@@ -82,7 +82,7 @@ er steht im Git-Verlauf (zuletzt in Commit `21d285f`: `probe/…` und `tools/pro
 | Teil | Beispiel / Hinweis |
 |---|---|
 | Raspberry Pi | 4 oder 5, Raspberry Pi OS Lite 64 Bit; LAN-Kabel empfohlen, WLAN reicht |
-| Kamera | **Raspberry Pi Camera Module 3** (Standard; die NoIR-Version geht auch, spiegelt aber Infrarot aus dem Raum mit). Beim Pi 5 das 22→15-Pin-Kabel. Alternativ eine **USB-Webcam** (getestet: Logitech C310) |
+| Kamera | **Raspberry Pi Camera Module 3** (im Einsatz, etwa 48 Bilder/s; die NoIR-Version geht auch, spiegelt aber Infrarot aus dem Raum mit). Beim Pi 5 das 22→15-Pin-Kabel. Alternativ eine **USB-Webcam** (getestet: Logitech C310) |
 | LED-Streifen und WLED | z. B. ESP32 mit ca. 200 LEDs; WLED mit aktivem „Receive UDP realtime“ |
 | Aufstellung | Kamera auf Höhe der TV-Oberkante an der gegenüberliegenden Wand, etwa 4 m bei einem 55-Zoll-TV |
 | Gehäuse | 3D-Druck-Dateien für Pi-Gehäuse und Kamerahalter liegen im Ordner `Raspberry Pi Gehäuse/` |
@@ -295,14 +295,16 @@ Nicht im Repository: `camera/config.json`, `camera/config.calibration.json` (ent
 
 **An der echten Hardware bestätigt:**
 
+- **Pi Camera Module 3** am Pi: läuft sehr gut, etwa **48 Bilder pro Sekunde** (Angabe aus dem Betrieb). Die Grenze liegt vermutlich nicht an der Kamera, sondern an der Bildverarbeitung auf dem Pi (rund 16 ms je Bild bei einer Einstellung von 60).
 - Kamera-Weg mit **USB-Webcam (Logitech C310)** am Pi: Betrieb von Hand, Weboberfläche, Home-Assistant-Anbindung mit allen Einträgen.
+- **`install.sh` auf einem echten Pi:** Die Installation ist durchgelaufen (Dienst, Pakete, sudo-Regel).
 - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm („TV zeigt Weiß, kurze Belichtung 1/2000 s“).
 - Lesen des TV-Zustands, Fenster über dem Bildschirmschoner (er läuft weiter), Wiederherstellung von Standby und YouTube im Vollbild.
 
 **Noch nicht an der echten Hardware geprüft:**
 
-- die **Pi Camera Module 3** (der Code ist nur gegen eine Attrappe getestet) und das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“
-- `install.sh` und `update.sh` **auf einem echten Pi** (nur in der Sandbox)
+- das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“ (im Betrieb noch nicht ausprobiert)
+- `update.sh` **auf einem echten Pi** (nur in der Sandbox getestet); `install.sh` ist am Pi gelaufen, bestätigt ist aber nur „hat geklappt“, nicht jedes Detail (sudo-Regel, Neustart des Pi)
 - Farbtreue, Spiegelungen und Verzögerung im Wohnzimmer; wie viel die Farbkalibrierung an der echten Kamera bringt (im Simulator sinkt der Farbfehler von ΔE 7,1 auf 0,7, ein Bestwert)
 - das Fenster über **Prime Video und Disney+** (Netflix ist bestätigt) und die verschlankte Test-App 0.2.0 auf dem TV (installiert ist noch die Vorgängerversion mit denselben Testbildern)
 - die Python-Version auf dem Pi: getestet ist mit Python 3.12 am PC, Raspberry Pi OS bringt meines Wissens 3.11 mit
