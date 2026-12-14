@@ -62,6 +62,63 @@ NOW = dict(camera="picamera", exposure_us=4000, analogue_gain=1.123, colour_gain
 THEN = dict(camera="picamera", exposure_us=1429, analogue_gain=1.123, colour_gains=[1.531, 2.801])
 
 
+class DarkReferenceTest(unittest.TestCase):
+    """The reference colors for dark scenes: the dark end of the profile is measured, not guessed."""
+
+    def test_the_gray_ramp_is_dense_in_the_dark(self):
+        from ambicam.colorprofile import GRAY, PATCHES
+
+        steps = [PATCHES[i].rgb[0] for i in GRAY]
+        self.assertEqual(steps, sorted(steps), "the ramp runs from dark to bright")
+        self.assertEqual(0, steps[0])
+        self.assertEqual(255, steps[-1])
+        for dark in (8, 16, 24, 32):
+            self.assertIn(dark, steps)
+        self.assertGreaterEqual(sum(1 for s in steps if 0 < s <= 32), 4)
+
+    def test_the_night_colors(self):
+        from ambicam.colorprofile import PATCHES
+
+        night = [p for p in PATCHES if p.group == "Nacht"]
+        self.assertGreaterEqual(len(night), 8)
+        names = {p.name for p in night}
+        for name in ("Glut hell", "Glut", "Glut dunkel", "Nachtblau"):
+            self.assertIn(name, names)
+        self.assertTrue(all(max(p.rgb) <= 160 for p in night), "all of them dark")
+        self.assertTrue(all(p.weight > 1.0 for p in night), "weighted up: this is the weak end of the profile")
+        glow = [p for p in night if p.name.startswith("Glut")]
+        self.assertTrue(all(p.rgb[0] > p.rgb[1] > p.rgb[2] for p in glow), "fire colors: red > green > blue")
+        self.assertEqual(len(PATCHES), len({p.rgb for p in PATCHES}), "no color twice")
+        self.assertEqual(len(PATCHES), len({p.name for p in PATCHES}), "no name twice (the table is shown by name)")
+
+    def test_the_report_has_a_group_for_them_and_the_fit_predicts_unseen_dark_colors(self):
+        from ambicam.colorprofile import GRAY, PATCHES, build_profile, delta_e
+
+        floor = np.array([3.0, 5.0, 14.0])  # a camera whose dark screen carries a blue cast
+
+        def cam(rgb):
+            x = (np.asarray(rgb, float) / 255.0) ** CAM_GAMMA
+            return np.clip(x @ CAM_MATRIX.T * 255.0 * 0.92 + floor, 0, 255)
+
+        sent = np.array([p.rgb for p in PATCHES], float)
+        profile, report = build_profile(cam(sent))
+        self.assertIsNotNone(profile)
+        self.assertIn("Nacht", report["groups"])
+        self.assertLess(report["groups"]["Nacht"]["after"], 0.5 * report["groups"]["Nacht"]["before"])
+        unseen = np.array([(110, 50, 12), (70, 32, 8), (40, 18, 4), (50, 30, 20), (30, 20, 40), (84, 60, 40), (24, 36, 20)], float)
+        error = delta_e(profile.apply(cam(unseen)), unseen)
+        self.assertLess(error.mean(), 2.0, error)  # the colors were not among the reference colors
+        black, white = cam(sent)[GRAY[0]], cam(sent)[GRAY[-1]]
+        simple = delta_e(np.clip((cam(unseen) - black) * 255.0 / (white - black), 0, 255), unseen)
+        self.assertLess(error.mean(), 0.5 * simple.mean())
+
+    def test_the_page_shows_the_group_in_its_summaries(self):
+        with open(STATIC, encoding="utf-8") as f:
+            html = f.read()
+        self.assertEqual(2, html.count('(g["Nacht"] ?'), "in the summary of the profile and in the result of a calibration")
+        self.assertIn("dunkle Szenen", html)
+
+
 class ConditionsTest(unittest.TestCase):
     def test_what_is_remembered_for_the_pi_camera_and_for_a_webcam(self):
         pi = capture_conditions(Config(camera="picamera", exposure_us=4000, analogue_gain=1.5, colour_gains=[1.8, 1.6]))

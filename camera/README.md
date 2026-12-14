@@ -366,14 +366,18 @@ Hauttönen, auf die das Auge besonders achtet, liegt eine Kamera damit oft daneb
 Sie mischt Farben (ein Rot enthält etwas Grün), staucht die Mitteltöne und hat andere
 Farbprimärwerte als der TV. **„Farben automatisch kalibrieren (per adb)“** misst das aus:
 
-1. Der Pi zeigt per adb nacheinander **36 einfarbige Referenzfarben** auf dem TV:
-   - 11 Graustufen von Schwarz bis Weiß
+1. Der Pi zeigt per adb nacheinander **46 einfarbige Referenzfarben** auf dem TV:
+   - 13 Graustufen von Schwarz bis Weiß, im Dunkeln dicht (8, 16, 24, 32), weil dort Schwarzwert, Rauschen und das durchscheinende
+     Licht der Hintergrundbeleuchtung entscheiden, wie eine dunkle Szene aussieht
    - die 6 Grund- und Mischfarben (Rot, Grün, Blau, Cyan, Magenta, Gelb)
    - 4 dunkle bzw. kräftige Farben (Dunkelrot, Dunkelgrün, Dunkelblau, Orange)
    - 2 Naturfarben (Himmelblau, Blattgrün)
    - **6 Pastelltöne** (Rosa, Hellblau, Mint, Flieder, Pfirsich, Gelb)
    - **7 Hauttöne** von sehr hell bis sehr dunkel
-2. Die Kamera misst jede Farbe (Mittelwert aus mehreren Bildern). Das dauert etwa 1 Minute.
+   - **8 dunkle Farben für dunkle Szenen** („Nacht“: drei Glut-Töne von hellem bis dunklem Orange wie bei Feuer, dunkles Braun,
+     tiefes Rot, Nachtblau, Waldgrün, dunkles Violett). Sie sind höher gewichtet, denn das dunkle Ende ist die schwächste Stelle
+     des Profils: Filme zeigen solche Farben die meiste Zeit, die helleren Referenzfarben messen sie aber kaum.
+2. Die Kamera misst jede Farbe (Mittelwert aus mehreren Bildern). Das dauert etwa 1 bis 1,5 Minuten.
 3. Aus den Paaren „gesendet / gemessen“ entsteht eine **Umrechnung**: eine Kennlinie je
    Farbkanal (aus den Graustufen) und eine 3×3-Farbmatrix (aus allen Farben, Haut- und
    Pastelltöne stärker gewichtet). Sie rechnet „was die Kamera sieht“ in „was der TV
@@ -382,7 +386,9 @@ Farbprimärwerte als der TV. **„Farben automatisch kalibrieren (per adb)“** 
 
 **Wie gut es ist, steht in der Weboberfläche:** Dort erscheint die Tabelle aller
 Farben mit Farbfeldern (gesendet / Kamera roh / korrigiert) und dem Farbabstand **ΔE**
-vorher und nachher (unter 3 ist kaum sichtbar, unter 6 gut). „Nachher“ ist ein ehrlicher
+vorher und nachher (unter 3 ist kaum sichtbar, unter 6 gut). Die Gruppe **„Nacht“** zeigt, wie gut das dunkle Ende gelungen ist
+(in der Zusammenfassung als „dunkle Szenen“). In einer simulierten Kamera ist das Profil mit den neuen Farben nicht besser als vorher,
+weil die Simulation genau dem Modell des Profils folgt; ob es bei einer echten Kamera hilft, zeigt dieser Wert. „Nachher“ ist ein ehrlicher
 Wert: Jede Farbe wird einmal weggelassen, das Profil wird aus den übrigen berechnet und
 muss die weggelassene vorhersagen. So fällt ein Profil auf, das nur die Messfarben
 auswendig gelernt hat. Bringt das Profil keinen spürbaren Gewinn (weniger als 10 % weniger

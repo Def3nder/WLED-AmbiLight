@@ -32,7 +32,9 @@ class Patch:
 
 def _build_patches() -> tuple[Patch, ...]:
     out: list[Patch] = []
-    for v in (0, 16, 32, 48, 64, 96, 128, 160, 192, 224, 255):
+    # the gray ramp is dense at the dark end (8, 16, 24, 32): that is where the camera's black level, its noise and the leaking
+    # backlight of the TV decide what a dark scene looks like, and a profile that only knows 16 there has to guess below it
+    for v in (0, 8, 16, 24, 32, 48, 64, 96, 128, 160, 192, 224, 255):
         out.append(Patch("Schwarz" if v == 0 else "Weiß" if v == 255 else f"Grau {v}", "Grau", (v, v, v)))
     out += [
         Patch("Rot", "Grundfarbe", (255, 0, 0)), Patch("Grün", "Grundfarbe", (0, 255, 0)),
@@ -51,6 +53,12 @@ def _build_patches() -> tuple[Patch, ...]:
         ("Haut hell", (241, 194, 125)), ("Haut mittel", (224, 172, 105)),
         ("Haut gebräunt", (198, 134, 66)), ("Haut dunkel", (141, 85, 36)),
         ("Haut sehr dunkel", (92, 56, 30)))]
+    # dark scenes (a fire at night, a dark room): colors a film shows for most of its time, but measured far too rarely by
+    # the brighter reference colors above. Weighted up, because the dark end is where the profile is weakest.
+    out += [Patch(n, "Nacht", rgb, 1.5) for n, rgb in (
+        ("Glut hell", (150, 70, 15)), ("Glut", (96, 44, 10)), ("Glut dunkel", (56, 24, 6)),
+        ("Braun dunkel", (64, 40, 24)), ("Rot tief", (72, 10, 10)), ("Nachtblau", (16, 28, 64)),
+        ("Waldgrün", (16, 56, 28)), ("Violett dunkel", (56, 24, 72)))]
     return tuple(out)
 
 

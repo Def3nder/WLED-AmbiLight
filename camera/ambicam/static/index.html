@@ -86,7 +86,7 @@
         <button id="driftCheck" title="Funktioniert, wenn der TV aus und der Raum hell ist">Auf Verschiebung prüfen</button>
       </div>
       <div class="row">
-        <button class="primary" id="calColors" title="Zeigt ca. 40 Referenzfarben auf dem TV (Grau, Grundfarben, Pastell, Hauttöne) und berechnet daraus ein Farbprofil">Farben automatisch kalibrieren (per adb)</button>
+        <button class="primary" id="calColors" title="Zeigt ca. 45 Referenzfarben auf dem TV (Grau, Grundfarben, Pastell, Hauttöne, dunkle Farben für dunkle Szenen) und berechnet daraus ein Farbprofil">Farben automatisch kalibrieren (per adb)</button>
         <button id="clearProfile">Farbprofil löschen</button>
       </div>
       <div class="row">
@@ -458,7 +458,8 @@ async function loadProfile() {
   let p;
   try { p = await api("/api/color-profile"); } catch (e) { box.hidden = true; return; }
   const s = p.summary || {}, m = s.mean || {}, g = s.groups || {};
-  const skin = g["Haut"] ? ` · Hauttöne ${g["Haut"].before} → ${g["Haut"].after}` : "";
+  const skin = (g["Haut"] ? ` · Hauttöne ${g["Haut"].before} → ${g["Haut"].after}` : "") +
+    (g["Nacht"] ? ` · dunkle Szenen ${g["Nacht"].before} → ${g["Nacht"].after}` : "");
   const when = p.created ? new Date(p.created * 1000).toLocaleString("de-DE") : "";
   const ck = p.check || {state: "none", messages: []};
   const note = ck.state === "mismatch" ? " – ACHTUNG: " + ck.messages.join(" ") : ck.state === "unknown" ? " – " + ck.messages.join(" ") : "";
@@ -473,7 +474,8 @@ async function loadProfile() {
 }
 function showColorResult(r) {
   const m = r.mean, g = r.groups || {};
-  const skin = g["Haut"] ? `, Hauttöne ${g["Haut"].before} → ${g["Haut"].after}` : "";
+  const skin = (g["Haut"] ? `, Hauttöne ${g["Haut"].before} → ${g["Haut"].after}` : "") +
+    (g["Nacht"] ? `, dunkle Szenen ${g["Nacht"].before} → ${g["Nacht"].after}` : "");
   const warn = (r.warnings || []).join(" · ");
   if (r.applied) say(`Farbprofil übernommen: mittlerer Fehler ΔE ${m.before} → ${m.after}${skin}.` + (warn ? " " + warn : ""), warn ? "err" : "ok");
   else say(r.note || ("Profil nicht übernommen. " + warn), "err");
