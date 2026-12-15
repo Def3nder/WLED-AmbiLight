@@ -80,19 +80,35 @@ class ConvergenceTest(unittest.TestCase):
             self.assertTrue(neutral(camera()(res.gains), 0.04), (seed, res.gains))
 
     def test_the_users_real_white_at_the_end_of_his_calibration(self):
-        """Raw white of 124 / 111 / 181 at the gains 2.225 / 2.281 (read from his profile): blue far too strong. The neutral
-        gains lie at about 1.8 / 0.8; the old fixed-step rule stopped short of them."""
-        gamma, gains = 2.2, (2.225, 2.281)
+        """Raw white of 124 / 111 / 181 at the gains 2.225 / 2.281 (read from his profile): blue far too strong. His real camera
+        turned out to react almost linearly to its gains (a gain 16 % higher made blue/green 17 % higher, i.e. a slope of 1, not
+        the 0.45 of a gamma of 2.2 that the old fixed-step rule assumed: it overshot and never got there). The real run found 2.18 /
+        1.50 in five measurements; a linear model of his camera has its neutral point at 1.99 / 1.40."""
+        gamma, gains = 1.0, (2.225, 2.281)
         out = np.array([124.4, 111.2, 181.1])
         lin = (out / 255.0) ** gamma
         sens = (lin[0] / gains[0], lin[1], lin[2] / gains[1])
-        measure = camera(sens=sens, green_out=111.2)
+        measure = camera(sens=sens, gamma=gamma, green_out=111.2)
         np.testing.assert_allclose(measure(list(gains)), out, atol=0.5)  # the model reproduces what he has
         res, final = self.check(measure, gains)
         self.assertTrue(res.converged, res.history)
         self.assertTrue(neutral(final), final)
-        self.assertAlmostEqual(1.76, res.gains[0], delta=0.1)
-        self.assertAlmostEqual(0.78, res.gains[1], delta=0.1)
+        self.assertAlmostEqual(1.99, res.gains[0], delta=0.1)
+        self.assertAlmostEqual(1.40, res.gains[1], delta=0.1)
+        self.assertLessEqual(res.measurements, 7)
+
+    def test_the_old_fixed_step_rule_would_not_have_converged_on_a_camera_like_his(self):
+        """Why the solver measures instead of assuming: the old rule (gain *= ratio ** 1.9, per channel) on a linear camera."""
+        measure = camera(sens=(0.45, 1.0, 0.7), gamma=1.0, green_out=111.0)
+        gains = [2.225, 2.281]
+        worst = []
+        for _ in range(6):
+            r, g, b = measure(gains)
+            worst.append(max(abs(math.log(r / g)), abs(math.log(b / g))))
+            gains = [gains[0] * (g / r) ** 1.9, gains[1] * (g / b) ** 1.9]
+        self.assertGreater(min(worst[3:]), 0.02, f"it should still be off after six rounds: {worst}")
+        res = balance_gains(measure, [2.225, 2.281], tolerance=TOL)
+        self.assertTrue(res.converged)
 
     def test_it_needs_few_measurements_for_a_well_behaved_camera(self):
         counter = []

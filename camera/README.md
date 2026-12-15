@@ -936,6 +936,7 @@ Alles Folgende gilt für den Stand dieses Repositorys; die Übersicht und die Gr
   - Pi mit **USB-Webcam (Logitech C310)**: Weboberfläche, Home-Assistant-Anbindung mit allen Einträgen, Eckenerkennung.
   - **`install.sh`** auf einem echten Pi: durchgelaufen.
   - **`update.sh`** auf einem echten Pi: läuft per SSH ohne Eingabe eines sudo-Passworts durch (die sudo-Regel wirkt).
+  - **Kamera-Weißabgleich nur auf dem Bildschirm** (an der echten Pi-Kamera): in 5 Messungen neutral (Rot/Grün 1,002, Blau/Grün 1,006, Gains 2,18 und 1,50, bei 700 µs); danach Farbprofil mit mittlerem Fehler ΔE 3,3 (Nacht 3,1).
   - **Dienst nach dem Neustart des Pi:** `systemctl status ambicam` zeigt „enabled“ und „active (running)“ mit **Python 3.13** (am PC getestet ist mit 3.12).
   - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm.
   - Das Lesen des TV-Zustands (Standby, Bildschirmschoner, App im Vordergrund), das Fenster über dem Bildschirmschoner (er läuft weiter) und die Wiederherstellung von Standby und YouTube.
