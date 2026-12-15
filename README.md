@@ -318,16 +318,16 @@ Nicht im Repository: `camera/config.json`, `camera/config.calibration.json` (ent
 - Kamera-Weg mit **USB-Webcam (Logitech C310)** am Pi: Betrieb von Hand, Weboberfläche, Home-Assistant-Anbindung mit allen Einträgen.
 - **`install.sh` auf einem echten Pi:** Die Installation ist durchgelaufen (Dienst, Pakete, sudo-Regel).
 - **`update.sh` auf einem echten Pi:** Das Update läuft per SSH ohne Eingabe eines sudo-Passworts durch, die sudo-Regel wirkt also wie vorgesehen.
+- **Dienst und Python auf dem Pi:** `systemctl status ambicam` zeigt „enabled“ und „active (running)“ mit **Python 3.13**, auch nach einem Neustart des Pi (am PC getestet ist mit 3.12). Verbindungen, die ein Browser zurücksetzt, schrieben früher einen langen Traceback ins Journal; das ist jetzt still.
 - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm („TV zeigt Weiß, kurze Belichtung 1/2000 s“).
 - Lesen des TV-Zustands, Fenster über dem Bildschirmschoner (er läuft weiter), Wiederherstellung von Standby und YouTube im Vollbild.
 
 **Noch nicht an der echten Hardware geprüft:**
 
 - das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“ (im Betrieb noch nicht ausprobiert)
-- vom Pi-Betrieb nur grob bestätigt: `install.sh` „hat geklappt“ und `update.sh` läuft ohne Passwortabfrage; nicht einzeln geprüft sind der Rückfall bei einem fehlgeschlagenen Update und der automatische Start nach einem Neustart des Pi
+- vom Pi-Betrieb nur grob bestätigt: `install.sh` „hat geklappt“ und `update.sh` läuft ohne Passwortabfrage; nicht einzeln geprüft ist der Rückfall bei einem fehlgeschlagenen Update
 - Farbtreue, Spiegelungen und Verzögerung im Wohnzimmer; wie viel die Farbkalibrierung an der echten Kamera bringt (im Simulator sinkt der Farbfehler von ΔE 7,1 auf 0,7, ein Bestwert)
 - das Fenster über **Prime Video und Disney+** (Netflix ist bestätigt) und die verschlankte Test-App 0.2.0 auf dem TV (installiert ist noch die Vorgängerversion mit denselben Testbildern)
-- die Python-Version auf dem Pi: getestet ist mit Python 3.12 am PC, Raspberry Pi OS bringt meines Wissens 3.11 mit
 - wie viel Strom und Wärme das Abschalten der Kamera spart (nicht gemessen)
 
 **Bekannte Grenzen:** Reflexe im Bildschirm (Lampen, Fenster) verfälschen dunkle Szenen etwas; die Kette Kamera → Pi → WLAN → LED hat eine Verzögerung, die ich nicht gemessen habe (geschätzt 60 bis 120 ms);

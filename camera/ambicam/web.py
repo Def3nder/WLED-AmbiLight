@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -213,6 +214,15 @@ def make_handler(app: Ambilight):
 class _Server(ThreadingHTTPServer):
     # On Windows SO_REUSEADDR lets a second program share a busy port silently; fail loudly instead.
     allow_reuse_address = os.name != "nt"
+
+    def handle_error(self, request, client_address) -> None:
+        """A browser that closes or resets a connection (also one it opened ahead of time) is not an error of ours: the standard
+        server would print a long traceback into the journal for it. Everything else is reported as usual."""
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionError, TimeoutError)):  # reset, aborted, broken pipe, timed out
+            log.debug("Verbindung von %s beendet: %s", client_address[0], exc)
+            return
+        super().handle_error(request, client_address)
 
 
 class _DualStackServer(_Server):

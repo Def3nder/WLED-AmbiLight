@@ -929,11 +929,12 @@ Alles Folgende gilt für den Stand dieses Repositorys; die Übersicht und die Gr
   - Pi mit **USB-Webcam (Logitech C310)**: Weboberfläche, Home-Assistant-Anbindung mit allen Einträgen, Eckenerkennung.
   - **`install.sh`** auf einem echten Pi: durchgelaufen.
   - **`update.sh`** auf einem echten Pi: läuft per SSH ohne Eingabe eines sudo-Passworts durch (die sudo-Regel wirkt).
+  - **Dienst nach dem Neustart des Pi:** `systemctl status ambicam` zeigt „enabled“ und „active (running)“ mit **Python 3.13** (am PC getestet ist mit 3.12).
   - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm.
   - Das Lesen des TV-Zustands (Standby, Bildschirmschoner, App im Vordergrund), das Fenster über dem Bildschirmschoner (er läuft weiter) und die Wiederherstellung von Standby und YouTube.
 - **Noch nicht an der echten Hardware geprüft:**
   - das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“
-  - der Rückfall bei einem fehlgeschlagenen Update und der automatische Start des Dienstes nach einem Neustart des Pi (die Python-Version dort: getestet ist mit 3.12 am PC, Raspberry Pi OS bringt meines Wissens 3.11 mit; Installation und Update liefen trotzdem durch)
+  - der Rückfall bei einem fehlgeschlagenen Update
   - Farbtreue, Spiegelungen und Verzögerung im Wohnzimmer und wie groß der Gewinn der Farbkalibrierung an einer echten Kamera wird
   - das Fenster über Prime Video und Disney+ (Netflix ist bestätigt)
   - wie viel Strom und Wärme das Abschalten der Kamera spart
