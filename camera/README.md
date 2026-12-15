@@ -356,19 +356,24 @@ So geht AmbiCam damit um:
 - **Das Profil merkt es sich:** Mit dem Farbprofil wird gespeichert, ob HDR an war. Ändert sich das, meldet die Seite „Farbprofil passt nicht“
   (auch der Sensor in Home Assistant), denn die Kamera zeichnet dann mit einer ganz anderen Tonkurve.
 - **Zum Zurückgehen** den Haken ausschalten und speichern.
-- **Vergleich an der echten Kamera (2026-12-15, immer Verstärkung 1,12, mittlerer Fehler ΔE der Farbkalibrierung):**
+- **Vergleich an der echten Kamera (2026-12-15, mittlerer Fehler ΔE der Farbkalibrierung, Verstärkung 1,12, wo nichts anderes steht):**
 
   | Einstellung | Fehler | Bilder/s | Pastell | Haut | Dunkel | Nacht |
   |---|---|---|---|---|---|---|
   | HDR an, 1/60 s | 21,3 (neues Modell 15,0) | 30 | 10,6 | 6,0 | 28,2 | 8,6 |
   | HDR an, 1/500 s | 7,85 | 30 | 19,9 | 10,4 | 7,4 | 4,1 |
   | HDR an, 1/1000 s | 4,06 | 30 | 6,6 | 5,7 | 5,7 | 3,6 |
+  | HDR an, 1/1000 s, Verstärkung 2,0 | 6,28 | 30 | **15,8** | 7,6 | 6,2 | 3,2 |
   | **HDR aus, 1/1000 s** | **3,47** | **43** | **5,3** | **4,9** | **3,5** | **3,2** |
+  | HDR aus, 1/1000 s, Verstärkung 1,75 | **3,42** | 43 | – | – | – | – |
+  | HDR aus, 1/1000 s, Verstärkung 2,0 | 3,51 | 43 | 5,3 | 4,6 | 3,7 | 3,4 |
 
   **Ergebnis: Das HDR bringt hier nichts.** Eine Belichtungsreihe mit HDR (700 bis 16600 µs) zeigte, dass Dunkles und satte Farben sich nicht
   zugleich verbessern lassen: Ab etwa 2800 µs schneiden Rot und Blau ab, darunter fehlt dem Dunklen das Signal (Grau 16 misst bei 1000 µs nur
   1,6). Bei der kurzen Belichtung, mit der die satten Farben noch passen, sieht das HDR aus wie eine normale Kamera, kostet aber gut ein Drittel der
   Bildrate. Ohne HDR ist der Fehler kleiner und die Bildrate höher. Der Haken bleibt deshalb **aus** (Standard).
+  Mit HDR wird es bei mehr Verstärkung **schlechter**, nicht besser: Bei Verstärkung 2,0 messen „Grau 224“ und „Weiß“ in der Kamera 163,3 und 164,4, also
+  nur eine Stufe auseinander. Die Pastelltöne liegen in diesem zusammengedrückten Bereich („Pastell Flieder“ ΔE 34,8) und lassen sich nicht mehr von Weiß trennen.
 - **Das Farbprofil kennt dafür ein zweites Modell (Helligkeits-Verstärkung):** Das Sensor-HDR hebt jedes Pixel um eine Verstärkung an, die von
   der Helligkeit des **Pixels** abhängt (dunkel stark, hell kaum), nicht je Farbkanal. Die Kalibrierung rechnet deshalb zwei Modelle durch, das
   bisherige je Kanal und das neue (die Helligkeit des Pixels wird über die Tabelle der Grautreppe zurückgerechnet, alle drei Kanäle um denselben
@@ -503,9 +508,13 @@ sind (Regler für Helligkeit, Sättigung und so weiter): sie stehen in `config.j
 
 Voraussetzungen und Hinweise:
 - **Ecken zuerst:** Die Ecken werden dabei gleich mit eingemessen (Weiß/Schwarz-Bild).
-- **TV-Bildmodus festlegen:** Am TV einen festen Bildmodus wählen und den
-  **Helligkeitssensor** sowie den **dynamischen Kontrast** ausschalten. Sonst ändert der
+- **TV-Bildmodus festlegen:** Am TV einen festen Bildmodus wählen (Film/Filmmaker oder Standard, nicht Dynamisch, Lebhaft oder KI) und den
+  **Helligkeitssensor**, die **KI-Bildqualität**, den **dynamischen Kontrast**, Local Dimming und die HDR-Verbesserung ausschalten. Sonst ändert der
   TV die Helligkeit während der Messung. Das Profil gilt für den eingestellten Modus.
+  **Das ist keine Kleinigkeit:** Am TCL Q7C hellte die Bildverarbeitung dunkle Vollbild-Referenzfarben sichtbar auf, obwohl die Test-App genau die gesendeten
+  Werte malt (der adb-Screenshot stimmt Pixel für Pixel mit der gesendeten Farbe überein, z. B. „Rot tief“ = 72/10/10). Nach dem Umstellen am TV fiel das
+  Rot, das die Kamera für „Rot tief“ maß, von 229 auf 131 (bei gleicher Kamera-Einstellung). Ein einfarbiges dunkles Vollbild löst bei vielen TVs eine andere
+  Regelung aus als ein echter Film mit gemischtem Bildinhalt; mit der Dynamik des TV gemessen sind die dunklen Referenzfarben verfälscht.
 - **Kamera nicht mehr verstellen:** Belichtung, Verstärkung, Weißabgleich und Fokus
   müssen so bleiben wie bei der Kalibrierung. Danach neu kalibrieren, wenn sich daran
   etwas ändert.
@@ -554,6 +563,34 @@ sagt das Verhältnis nichts aus).
 Meldet die Optimierung, dass das Bild selbst bei kürzester Belichtung und kleinster Verstärkung
 überstrahlt ist, ist der TV für die Kamera zu hell: Helligkeit des TV für die Kalibrierung senken oder
 einen Graufilter vor das Objektiv setzen.
+
+### Die Verstärkung (ohne Sensor-HDR)
+
+Die Kamera-Einstellung besteht aus Belichtungszeit **und** analoger Verstärkung. Für die Helligkeit zählt das Produkt aus beiden (die Prüfung
+„Farbprofil passt nicht“ rechnet auch so). Auf der Seite gibt es für die Belichtung eine Liste mit festen Stufen, die Verstärkung ist das feinere Mittel.
+
+An der echten Camera Module 3 (2026-12-15, HDR aus, 1/1000 s, jeweils neu kalibriert):
+
+| Verstärkung | Fehler ΔE | roh: Weiß | roh: Rot | roh: Grau 32 | roh: Grau 16 |
+|---|---|---|---|---|---|
+| 1,12 | 3,47 | 157 | 177 | 8 | 1,5 |
+| 1,25 | 3,47 | – | – | – | – |
+| 1,5 | 3,49 | – | – | – | – |
+| 1,75 | **3,42** | (etwa 192) | – | – | – |
+| 2,0 | 3,51 | 205 | 220 | 16 | 3,3 |
+
+- **Der Fehler hängt kaum von der Verstärkung ab** (3,42 bis 3,51 liegt im Rauschen der Messung). Sie ändert das **Signal im Dunkeln**: Bei 2,0 steht
+  doppelt so viel Signal bei „Grau 32“ und „Grau 16“ wie bei 1,12, eine Kamerastufe entspricht dort etwa 5 statt 10 gesendeten Stufen. Das hilft bei
+  dunklen Szenen mit feinen Abstufungen. Der mittlere Fehler zeigt es kaum, weil er Mittelwerte ganzer Flächen misst.
+- **Die Reserve nach oben schrumpft:** Weiß misst bei 2,0 schon 205 und Rot 220. Der Richtwert für einen HDR-TV ist Weiß bei 180–220 von 255, damit
+  helle Spitzlichter nicht abschneiden. Bei 1,5 liegt Weiß etwa bei 180, bei 1,75 bei 192 (aus den Messwerten interpoliert, nicht gemessen).
+- **Empfehlung (ohne HDR, 1/1000 s): Verstärkung 1,5 bis 1,75.** Bei vielen hellen HDR-Szenen 1,5, bei überwiegend dunklen Inhalten bis 2,0.
+- **Die Sicherungen helfen beim Vergleichen:** Jede Kalibrierung wird mit ihrer Kamera-Einstellung aufgehoben („Sicherungen der Kalibrierung“). Wiederherstellen
+  setzt Profil, Belichtung, Verstärkung und den Haken Sensor-HDR gemeinsam zurück, ganz ohne neue Messung.
+- **Was die Verstärkung nicht behebt:** In allen Messreihen waren dieselben Farben am schwächsten: „Rot“ (ΔE etwa 10), „Pastell Mint“ (8,6 bis 8,8),
+  „Himmelblau“ und „Haut mittel“ (7 bis 9), „Orange“ (7,4 bis 8), „Blattgrün“ und „Violett dunkel“ (6 bis 7). Ein reicheres Farbmodell (quadratische Terme
+  zusätzlich zu Kurven und Matrix) war an denselben Messungen **schlechter** (ΔE 3,95 bis 4,50 statt 3,51, Auslassungsprobe), weil 46 Farben dafür nicht reichen. Das
+  jetzige Modell ist also richtig dimensioniert, der Rest liegt bei den satten Randfarben.
 
 ### Farben am TV ansehen (Klick auf eine Zeile)
 
@@ -1023,12 +1060,17 @@ Alles Folgende gilt für den Stand dieses Repositorys; die Übersicht und die Gr
   - **`install.sh`** auf einem echten Pi: durchgelaufen.
   - **`update.sh`** auf einem echten Pi: läuft per SSH ohne Eingabe eines sudo-Passworts durch (die sudo-Regel wirkt).
   - **Kamera-Weißabgleich nur auf dem Bildschirm** (an der echten Pi-Kamera): in 5 Messungen neutral (Rot/Grün 1,002, Blau/Grün 1,006, Gains 2,18 und 1,50, bei 700 µs); danach Farbprofil mit mittlerem Fehler ΔE 3,3 (Nacht 3,1).
+  - **Farbkalibrierung und Kamera-Einstellung** (Camera Module 3, 2026-12-15): bester gemessener Stand ohne Sensor-HDR, 1/1000 s, Verstärkung 1,5 bis 1,75,
+    mittlerer Fehler **ΔE 3,4 bis 3,5** bei etwa 43 Bildern pro Sekunde (bei Verstärkung 2,0: Pastell 5,3, Haut 4,6, Nacht 3,4); mit Sensor-HDR schlechter (ΔE 4,06 bis 6,28, Pastell bis 15,8,
+    30 Bilder pro Sekunde), siehe „Sensor-HDR der Pi-Kamera“ und „Die Verstärkung“.
+  - **Sicherungen der Kalibrierung:** Bei den Messreihen wurden am Pi acht datierte Sicherungen angelegt (Anlass, Fehler und Kamera-Einstellung stehen in der Liste); das
+    Wiederherstellen eines Standes mit anderer Verstärkung und anderem HDR-Haken ist für die Anleitung vorgesehen, ein erster Versuch steht noch aus.
   - **Dienst nach dem Neustart des Pi:** `systemctl status ambicam` zeigt „enabled“ und „active (running)“ mit **Python 3.13** (am PC getestet ist mit 3.12).
   - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm.
   - Das Lesen des TV-Zustands (Standby, Bildschirmschoner, App im Vordergrund), das Fenster über dem Bildschirmschoner (er läuft weiter) und die Wiederherstellung von Standby und YouTube.
 - **Noch nicht an der echten Hardware geprüft:**
   - das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“
   - der Rückfall bei einem fehlgeschlagenen Update
-  - Farbtreue, Spiegelungen und Verzögerung im Wohnzimmer und wie groß der Gewinn der Farbkalibrierung an einer echten Kamera wird
+  - Spiegelungen und Verzögerung im Wohnzimmer; die Farbtreue im Film (die Zahlen gelten für Vollbild-Referenzfarben, bei gemischtem Bildinhalt kann ein TV anders aussehen)
   - das Fenster über Prime Video und Disney+ (Netflix ist bestätigt)
   - wie viel Strom und Wärme das Abschalten der Kamera spart
