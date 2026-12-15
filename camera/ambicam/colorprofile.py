@@ -9,6 +9,15 @@ The Pi shows known reference colors on the TV and measures what the camera makes
      different color primaries), skin tones and pastels weighted higher, with a small pull
      towards "no change" so that measurement noise cannot produce wild matrices.
 
+A second model is fitted next to it for cameras whose tone mapping lifts every pixel by a gain that depends on the
+brightness of the *pixel* (the sensor HDR of the Camera Module 3 does that: dark things are lifted a lot, bright ones hardly):
+
+  1. the pixel's brightness (luminance in linear light) is mapped back through the table the gray ramp gives (camera
+     brightness → TV brightness) and all three channels are scaled by the same factor, then
+  2. the same 3×3 matrix as above.
+
+Both are fitted, the one that predicts the left-out patches better is kept (`report["model"]`).
+
 The honest quality measure is leave-one-out: every patch is left out once, the profile is
 fitted on the others and has to predict the one that was left out. Only that figure is reported
 as "after". All errors are ΔE76 in CIELAB, computed on the sRGB values as the TV was driven.
@@ -85,8 +94,65 @@ def delta_e(a, b) -> np.ndarray:
     return np.linalg.norm(srgb_to_lab(a) - srgb_to_lab(b), axis=-1)
 
 
+CLIP = 245.0  # a camera value this high may be cut off: what the TV sent can no longer be told apart from the value alone
+_GAMMA = 2.2
+_LUMA = np.array([0.2126, 0.7152, 0.0722])
+
+
+def _lin(v) -> np.ndarray:
+    return (np.clip(np.asarray(v, dtype=np.float64), 0, 255) / 255.0) ** _GAMMA
+
+
+def _enc(v) -> np.ndarray:
+    return 255.0 * np.clip(v, 0, None) ** (1.0 / _GAMMA)
+
+
+class BrightnessProfile:
+    """Brightness table followed by a 3×3 matrix: camera RGB (0..255) → TV RGB (0..255).
+
+    The table maps the pixel's luminance (linear light) from what the camera shows to what the TV was showing, and every channel
+    of the pixel is scaled by the same factor (that is what a tone mapping that works on the pixel's brightness does)."""
+
+    kind = "brightness"
+
+    def __init__(self, cam_y: np.ndarray, tv_y: np.ndarray, matrix: np.ndarray) -> None:
+        self.cam_y, self.tv_y, self.matrix = np.asarray(cam_y, float), np.asarray(tv_y, float), np.asarray(matrix, float)
+
+    def stage1(self, rgb) -> np.ndarray:
+        """The brightness table alone (0..255 in, 0..255 out)."""
+        x = np.atleast_2d(np.asarray(rgb, dtype=np.float64))
+        lin = _lin(x)
+        y = lin @ _LUMA
+        ratio = np.interp(y, self.cam_y, self.tv_y) / np.maximum(y, 1e-9)
+        return _enc(lin * ratio[:, None])
+
+    def apply(self, rgb) -> np.ndarray:
+        return np.clip(self.stage1(rgb) @ self.matrix.T, 0.0, 255.0)
+
+    def to_dict(self) -> dict:
+        return {"model": self.kind, "table": [self.cam_y.round(6).tolist(), self.tv_y.round(6).tolist()],
+                "matrix": self.matrix.round(5).tolist()}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "BrightnessProfile":
+        """Raises ValueError for a profile that cannot be applied."""
+        table, matrix = np.asarray(d["table"], dtype=np.float64), np.asarray(d["matrix"], dtype=np.float64)
+        if table.ndim != 2 or table.shape[0] != 2 or table.shape[1] < 2 or matrix.shape != (3, 3):
+            raise ValueError("Farbprofil hat die falsche Form")
+        if not (np.isfinite(table).all() and np.isfinite(matrix).all()) or np.any(np.diff(table[0]) <= 0):
+            raise ValueError("Farbprofil enthält ungültige Zahlen")
+        return cls(table[0], table[1], matrix)
+
+
+def profile_from_dict(d: dict):
+    """The profile as it was stored: the older per-channel kind, or the brightness kind (`"model": "brightness"`)."""
+    return BrightnessProfile.from_dict(d) if d.get("model") == BrightnessProfile.kind else ColorProfile.from_dict(d)
+
+
 class ColorProfile:
     """Per-channel curves followed by a 3×3 matrix: camera RGB (0..255) → TV RGB (0..255)."""
+
+    kind = "channels"
 
     def __init__(self, xs: np.ndarray, ys: np.ndarray, matrix: np.ndarray) -> None:
         self.xs, self.ys, self.matrix = np.asarray(xs, float), np.asarray(ys, float), np.asarray(matrix, float)
@@ -129,6 +195,35 @@ def _fit(sent: np.ndarray, meas: np.ndarray, weights: np.ndarray, exclude: int |
     return ColorProfile(curves.xs, curves.ys, matrix_t.T)
 
 
+def _fit_brightness(sent: np.ndarray, meas: np.ndarray, weights: np.ndarray, exclude: int | None = None) -> BrightnessProfile:
+    ramp = sorted((i for i in GRAY if i != exclude), key=lambda i: sent[i, 0])
+    cam_y = np.maximum.accumulate(_lin(meas[ramp]) @ _LUMA)  # noise must not bend the table backwards
+    cam_y = cam_y + np.arange(len(cam_y)) * 1e-6  # strictly increasing for interp
+    tv_y = _lin(sent[ramp, 0])
+    table = BrightnessProfile(cam_y, tv_y, np.eye(3))
+    keep = [i for i in range(len(sent)) if i != exclude]
+    stage1 = table.stage1(meas[keep])
+    # a camera value at its limit says "at least this bright": such a patch must not pull the matrix around
+    w = weights[keep] * (meas[keep].max(axis=1) < CLIP)
+    w = w[:, None]
+    ltl = stage1.T @ (w * stage1)
+    lam = 1e-3 * max(np.trace(ltl), 1.0) / 3.0
+    matrix_t = np.linalg.solve(ltl + lam * np.eye(3), stage1.T @ (w * sent[keep]) + lam * np.eye(3))
+    return BrightnessProfile(cam_y, tv_y, matrix_t.T)
+
+
+def _held_out(fit, sent: np.ndarray, meas: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(fitted on everything, predicted for each patch from the others) of one model."""
+    profile = fit(sent, meas, weights)
+    fitted = profile.apply(meas)
+    held_out = fitted.copy()
+    for i in range(len(sent)):
+        if i in (GRAY[0], GRAY[-1]):
+            continue  # the two end points define the curves; they cannot be predicted from the others
+        held_out[i] = fit(sent, meas, weights, exclude=i).apply(meas[i:i + 1])[0]
+    return profile, fitted, held_out
+
+
 def build_profile(measured, patches: tuple[Patch, ...] = PATCHES) -> tuple[ColorProfile | None, dict]:
     """Fit the profile; `measured` is the camera RGB of every patch, in patch order.
 
@@ -147,14 +242,21 @@ def build_profile(measured, patches: tuple[Patch, ...] = PATCHES) -> tuple[Color
         warnings.append("Weiß ist überbelichtet – Verstärkung auf das Minimum und/oder eine kürzere Belichtungszeit wählen, dann erneut kalibrieren")
 
     before = np.clip((meas - black) * (255.0 / np.maximum(white - black, 1.0)), 0, 255)
-    profile = _fit(sent, meas, weights)
-    fitted = profile.apply(meas)
-    held_out = fitted.copy()
-    for i in range(len(patches)):
-        if i in (GRAY[0], GRAY[-1]):
-            continue  # the two end points define the curves; they cannot be predicted from the others
-        held_out[i] = _fit(sent, meas, weights, exclude=i).apply(meas[i:i + 1])[0]
-    err_before, err_after = delta_e(before, sent), delta_e(held_out, sent)
+    candidates = {}
+    for kind, fit in (("channels", _fit), ("brightness", _fit_brightness)):
+        try:
+            candidates[kind] = _held_out(fit, sent, meas, weights)
+        except np.linalg.LinAlgError:
+            continue
+    errors = {kind: delta_e(c[2], sent) for kind, c in candidates.items()}
+    # the simple model wins a tie: the brightness model has to be clearly better to be preferred
+    kind = "channels" if "brightness" not in errors or errors["brightness"].mean() > 0.95 * errors["channels"].mean() else "brightness"
+    profile, fitted, held_out = candidates[kind]
+    err_before, err_after = delta_e(before, sent), errors[kind]
+    clipped = [p.name for i, p in enumerate(patches) if p.group != "Grau" and meas[i].max() >= CLIP]
+    if len(clipped) >= 3:
+        warnings.append(f"Bei {len(clipped)} Farben ({', '.join(clipped[:4])}{', …' if len(clipped) > 4 else ''}) ist ein Kanal der Kamera am Anschlag: "
+                        "was der TV dort gesendet hat, lässt sich nicht mehr erkennen. Eine kürzere Belichtung wählen, dann erneut kalibrieren")
 
     def stats(mask) -> dict:
         m = np.array(mask)
@@ -163,6 +265,7 @@ def build_profile(measured, patches: tuple[Patch, ...] = PATCHES) -> tuple[Color
     groups = {g: stats([p.group == g for p in patches]) for g in dict.fromkeys(p.group for p in patches)}
     worst = np.argsort(-err_after)[:3]
     report = {
+        "model": kind, "models": {k: round(float(e.mean()), 2) for k, e in errors.items()},
         "mean": stats([True] * len(patches)),
         "max": {"before": round(float(err_before.max()), 2), "after": round(float(err_after.max()), 2)},
         "groups": groups,
@@ -185,7 +288,7 @@ def build_profile(measured, patches: tuple[Patch, ...] = PATCHES) -> tuple[Color
 def make_stored(profile: ColorProfile, report: dict, conditions: dict | None = None) -> dict:
     """What goes into config.json: the profile plus the table the web UI shows, and the camera settings it was measured with
     (`conditions`, see profilecheck.py): the profile is only valid for them."""
-    summary = {k: report[k] for k in ("mean", "max", "groups", "worst", "warnings")}
+    summary = {k: report[k] for k in ("mean", "max", "groups", "worst", "warnings", "model", "models") if k in report}
     stored = {"version": 1, "created": round(time.time()), **profile.to_dict(), "summary": summary,
               "patches": report["patches"]}
     if conditions:

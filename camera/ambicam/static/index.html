@@ -505,7 +505,8 @@ async function loadProfile() {
   const when = p.created ? new Date(p.created * 1000).toLocaleString("de-DE") : "";
   const ck = p.check || {state: "none", messages: []};
   const note = ck.state === "mismatch" ? " – ACHTUNG: " + ck.messages.join(" ") : ck.state === "unknown" ? " – " + ck.messages.join(" ") : "";
-  $("#profileSummary").textContent = `Farbprofil von ${when}${p.enabled ? "" : " (ausgeschaltet)"}: mittlerer Fehler ΔE ${m.before} → ${m.after}${skin}${note}`;
+  const model = s.model === "brightness" ? " · Modell: Helligkeits-Verstärkung (für Sensor-HDR)" : "";
+  $("#profileSummary").textContent = `Farbprofil von ${when}${p.enabled ? "" : " (ausgeschaltet)"}: mittlerer Fehler ΔE ${m.before} → ${m.after}${skin}${model}${note}`;
   const rows = (p.patches || []).map((r) => `<tr class="clickrow" data-rgb="${r.sent.join(",")}" data-name="${r.name}"><td>${r.name}</td>
     <td><span class="sw" style="background:${rgbCss(r.sent)}"></span></td>
     <td><span class="sw" style="background:${rgbCss(r.measured)}"></span></td>

@@ -356,6 +356,15 @@ So geht AmbiCam damit um:
 - **Das Profil merkt es sich:** Mit dem Farbprofil wird gespeichert, ob HDR an war. Ändert sich das, meldet die Seite „Farbprofil passt nicht“
   (auch der Sensor in Home Assistant), denn die Kamera zeichnet dann mit einer ganz anderen Tonkurve.
 - **Zum Zurückgehen** den Haken ausschalten und speichern.
+- **Das Farbprofil kennt dafür ein zweites Modell (Helligkeits-Verstärkung):** Das Sensor-HDR hebt jedes Pixel um eine Verstärkung an, die von
+  der Helligkeit des **Pixels** abhängt (dunkel stark, hell kaum), nicht je Farbkanal. Die Kalibrierung rechnet deshalb zwei Modelle durch, das
+  bisherige je Kanal und das neue (die Helligkeit des Pixels wird über die Tabelle der Grautreppe zurückgerechnet, alle drei Kanäle um denselben
+  Faktor, danach die 3×3-Matrix), und behält das, das die weggelassenen Farben besser vorhersagt. Das neue gewinnt nur, wenn es klar besser ist
+  (mindestens 5 %). In der Zusammenfassung des Profils steht dann „Modell: Helligkeits-Verstärkung (für Sensor-HDR)“. An den echten Messungen
+  der Camera Module 3 (1/60 s, HDR an, 2026-12-15) sinkt der Fehler damit von ΔE 21,3 auf 15,0, bei Pastell auf 10,6, bei Haut auf 6,0 und bei
+  dunklen Szenen auf 8,6. **Eine Grenze bleibt:** Ist bei einer Farbe ein Kamerakanal am Anschlag (ab 245), ist die gesendete Farbe nicht mehr
+  zu erkennen. Bei 1/60 s traf das Rot, Blau, Magenta und andere satte Farben (Grundfarben ΔE 50). Die Kalibrierung warnt dann
+  („… am Anschlag … kürzere Belichtung wählen“). Das Modell kann fehlende Information nicht ersetzen, hier hilft nur eine kürzere Belichtung.
 
 Ob dein Pi es kann, zeigt:
 

@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 
 from . import backups, calibration, geometry
-from .colorprofile import ColorProfile
+from .colorprofile import profile_from_dict
 from .colors import ColorPipeline, blur_along_strip, blur_sigma, white_gains, zone_means
 from .config import CAMERA_KEYS, FLIP_KEYS, Config
 from .darktone import DarkToneStabilizer
@@ -101,7 +101,7 @@ class Ambilight(threading.Thread):
         profile = None
         if c.color_profile_enabled and c.color_profile:
             try:
-                profile = ColorProfile.from_dict(c.color_profile)
+                profile = profile_from_dict(c.color_profile)
             except (KeyError, ValueError, TypeError):
                 log.warning("Farbprofil in der Einstellung ist unbrauchbar und wird ignoriert")
         self.profile_check = check_profile(c)  # does the profile still fit the camera settings (exposure, gains)?
