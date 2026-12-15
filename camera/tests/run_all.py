@@ -58,7 +58,13 @@ def run_in(python: str, ids: list[str]) -> tuple[bool, str, float]:
     proc = subprocess.run([python, "-m", "unittest", *ids], capture_output=True, text=True, cwd=TESTS,
                           env={**os.environ, "PYTHONPATH": CAMERA + os.pathsep + os.environ.get("PYTHONPATH", "")})
     text = proc.stderr + proc.stdout
-    summary = "\n".join(line for line in text.splitlines() if re.match(r"^(OK|FAILED|Ran |FAIL:|ERROR:)", line))
+    lines = text.splitlines()
+    summary = "\n".join(line for line in lines if re.match(r"^(OK|FAILED|Ran |FAIL:|ERROR:)", line))
+    if proc.returncode != 0:
+        # a failure shows what went wrong (the traceback), not only which test: a sporadic failure cannot be looked at again
+        start = next((i for i, line in enumerate(lines) if re.match(r"^(ERROR|FAIL): ", line)), None)
+        if start is not None:
+            summary = "\n".join(line for line in lines[max(start - 1, 0):] if not re.match(r"^\d{4}-\d\d-\d\d |INFO ambicam|WARNING ambicam", line))
     return proc.returncode == 0, summary, time.monotonic() - started
 
 

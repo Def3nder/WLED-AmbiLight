@@ -187,7 +187,11 @@ class HomeAssistantTest(unittest.TestCase):
         self.app = Ambilight(cfg, None, StillSource(np.zeros((10, 10, 3), np.uint8)))
         self.bridge = HomeAssistantBridge(self.app)
         self.bridge.start()
-        self.assertTrue(self.broker.wait_for(lambda b: "ambicam/state/enabled" in b.retained), "keine Zustände angekommen")
+        # What the tests read must be there before they start: the bridge publishes discovery, then "online", then its states
+        # (the last retained one is "letterbox"). Another thread can publish states while the connect handler is still busy
+        # with the discovery, so a state alone proves nothing: wait for "online" (it follows the discovery) and the last state.
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/availability") == "online"
+                                             and "ambicam/state/letterbox" in b.retained), "keine Zustände angekommen")
 
     def tearDown(self):
         self.bridge.stop()
