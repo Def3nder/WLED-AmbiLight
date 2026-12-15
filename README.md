@@ -251,14 +251,28 @@ Da die App keinen Starter hat, erscheint sie nicht im Launcher; der Pi findet si
 
 ## Tests
 
-Rund 480 automatische Python-Tests (ohne Kamera, ohne TV, ohne Pi) und der Build der Test-App. Aufruf im Ordner `camera/`:
+Rund 630 automatische Python-Tests (ohne Kamera, ohne TV, ohne Pi) und der Build der Test-App. Aufruf im Ordner `camera/`:
 
 ```powershell
-python -m unittest discover -s tests
+python tests/run_all.py --paho C:\pfad\venv-paho16\Scripts\python.exe --paho C:\pfad\venv-paho21\Scripts\python.exe
 ```
 
-Die Tests laufen am PC mit Python 3.12 und mit `paho-mqtt` 1.6 und 2.1 (den Versionen, die die beiden aktuellen Raspberry-Pi-OS-Ausgaben mitbringen). Ohne `paho-mqtt` werden die Home-Assistant-Tests übersprungen,
-mit `AMBICAM_SKIP_DEPLOY_TESTS=1` die langsamen Skript-Tests. Worauf sie sich stützen:
+**Die komplette Suite läuft einmal**, nicht je paho-Version: `tests/run_all.py` startet sie im aktuellen Python und **versteckt dabei `paho-mqtt`**
+(auch wenn es installiert ist). So zeigt derselbe Lauf, dass AmbiCam ohne die Bibliothek funktioniert, und alle Tests, die sie brauchen (die
+Home-Assistant-Tests), melden sich als übersprungen. Genau diese Tests, die das Skript selbst aus dem Lauf ermittelt (keine Liste zu pflegen),
+laufen danach noch einmal in jeder mit `--paho` angegebenen Python-Umgebung. Dort läuft **nur** diese kleine Auswahl, nicht die ganze Suite.
+Gebraucht werden zwei Umgebungen, je eine pro unterstützter `paho-mqtt`-Version, weil 1.6 und 2.x sich im Aufruf der Bibliothek unterscheiden
+(Raspberry Pi OS bringt je nach Version die eine oder die andere mit):
+
+```powershell
+python -m venv venv-paho16; venv-paho16\Scripts\pip install "paho-mqtt==1.6.1"
+python -m venv venv-paho21; venv-paho21\Scripts\pip install "paho-mqtt==2.1.0"
+```
+
+Weitere Optionen: `--skip-deploy` lässt die langsamen Skript-Tests für `install.sh` und `update.sh` weg (wie `AMBICAM_SKIP_DEPLOY_TESTS=1`),
+`--only test_dark_tone ...` führt nur diese Testmodule aus, `--list` zeigt die Tests, die `paho-mqtt` brauchen. Ohne `--paho` laufen die MQTT-Tests
+nicht, das Skript weist darauf hin. Der Rückgabewert ist nur 0, wenn alles bestanden hat. Einzelne Dateien lassen sich weiter wie gewohnt
+starten (`python -m unittest tests.test_dark_tone`). Worauf die Tests sich stützen:
 
 - **Simulation statt Hardware:** ein simulierter Raum mit TV (Perspektive, Rauschen, Störobjekte), eine Kamera, die Farben verfälscht, ein Ersatz-TV, ein Ersatz-`adb`, ein Test-MQTT-Broker.
 - **Die Skripte laufen echt:** `install.sh` und `update.sh` werden in einer Sandbox mit einem echten Git-Repository ausgeführt; `sudo`, `systemctl`, `apt-get`, `visudo` sind Attrappen, die protokollieren.

@@ -173,6 +173,16 @@ class ScreenWhiteBalanceTest(unittest.TestCase):
             self.app.camera_auto_white(show_white=True)
         self.assertIn("zu dunkel", str(ctx.exception))
 
+    def test_the_gains_stay_within_their_limits_even_if_the_camera_asks_for_more(self):
+        """A camera that would need a red gain of 20: the gain stops at the limit (8) and the run says it did not get there."""
+        from ambicam.pipeline import BALANCE_MAX_GAIN, BALANCE_MIN_GAIN
+
+        self.app, _, _ = setup(room=GainCamera(sens=(0.05, 1.0, 0.7)))
+        gains = self.app.camera_auto_white(show_white=True)
+        self.assertTrue(all(BALANCE_MIN_GAIN <= g <= BALANCE_MAX_GAIN for g in gains), gains)
+        self.assertEqual(BALANCE_MAX_GAIN, gains[0])
+        self.assertFalse(self.app.last_balance["converged"])
+
     def test_a_camera_without_colour_gains_does_nothing(self):
         self.app, _, _ = setup(room=SimulatedRoom(fps=30))
         self.assertIsNone(self.app.camera_auto_white(show_white=True))

@@ -880,7 +880,8 @@ Tests (Python mit numpy und OpenCV; die MQTT-Tests laufen nur, wenn paho-mqtt
 installiert ist, und bringen ihren eigenen kleinen Test-Broker mit):
 
 ```powershell
-python -m unittest discover -s tests
+python tests/run_all.py --paho PYTHON_MIT_PAHO_1_6 --paho PYTHON_MIT_PAHO_2_1   # die ganze Suite einmal, die MQTT-Tests je paho-Version
+python -m unittest discover -s tests   # oder wie gewohnt, nur im aktuellen Python
 ```
 
 ## Aufbau
@@ -912,7 +913,7 @@ python -m unittest discover -s tests
 
 Alles Folgende gilt für den Stand dieses Repositorys; die Übersicht und die Grenzen stehen auch in der [Haupt-README](../README.md#stand-und-grenzen).
 
-- **Automatische Tests (rund 480):** am PC ohne Kamera, ohne TV, ohne Pi, mit Python 3.12 und `paho-mqtt` 1.6 und 2.1.
+- **Automatische Tests (rund 630):** am PC ohne Kamera, ohne TV, ohne Pi, mit Python 3.12; die MQTT-Tests zusätzlich mit `paho-mqtt` 1.6 und 2.1 (siehe `tests/run_all.py` und die Hauptseite).
   - Ein Durchlauf von der simulierten Kamera bis zum UDP-Paket; Entzerrung, Randzonen, Farbpipeline und alle Glättungsverfahren.
   - Ecken-Erkennung (TV aus, Weiß, Differenzbild), Verschiebe-Warnung und Ein-Knopf-Einmessen mit simuliertem Raum und TV, mit Störobjekten und kopfüber hängender Kamera.
   - Farbkalibrierung: Im Simulator mit einer Kamera, die Farben mischt und Mitteltöne staucht, sinkt der mittlere Farbfehler von ΔE 7,1 auf 0,7 (bei Hauttönen von 6,9 auf 0,6),

@@ -558,11 +558,12 @@ class HomeAssistantTest(CameraPowerBase):
         self.broker.inject("ambicam/set/camera_enabled", "OFF")
         self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/camera_enabled") == "OFF"))
         self.assertFalse(self.app.cfg.camera_enabled)
-        self.assertTrue(self.app.cfg.enabled)  # the other switch stays as it was
-        self.assertEqual("ON", self.broker.retained["ambicam/state/enabled"])
+        self.assertFalse(self.app.cfg.enabled)  # Ambilight follows AmbiCam (see test_switch_coupling)
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/enabled") == "OFF"))
         self.assertTrue(wait_until(lambda: not self.src.powered), "the camera did not go off")
         self.broker.inject("ambicam/set/camera_enabled", "ON")
         self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/camera_enabled") == "ON"))
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/enabled") == "ON"))  # and comes back with it
         self.assertTrue(wait_until(lambda: self.src.powered and self.app.camera_on))
 
     def test_the_ambilight_switch_leaves_the_camera_alone(self):
