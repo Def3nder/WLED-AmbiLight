@@ -122,7 +122,8 @@ class DarkReferenceTest(unittest.TestCase):
 class ConditionsTest(unittest.TestCase):
     def test_what_is_remembered_for_the_pi_camera_and_for_a_webcam(self):
         pi = capture_conditions(Config(camera="picamera", exposure_us=4000, analogue_gain=1.5, colour_gains=[1.8, 1.6]))
-        self.assertEqual({"camera": "picamera", "exposure_us": 4000, "analogue_gain": 1.5, "colour_gains": [1.8, 1.6]}, pi)
+        self.assertEqual({"camera": "picamera", "exposure_us": 4000, "analogue_gain": 1.5, "colour_gains": [1.8, 1.6],
+                          "sensor_hdr": False}, pi)
         usb = capture_conditions(Config(camera="usb", exposure_us=8333, usb_gain=64, usb_white_balance_k=3200))
         self.assertEqual({"camera": "usb", "exposure_us": 8333, "usb_gain": 64, "usb_white_balance_k": 3200}, usb)
         json.dumps(pi), json.dumps(usb)  # it goes into config.calibration.json
@@ -147,8 +148,8 @@ class ConditionsTest(unittest.TestCase):
             app.stop()
             app.join(timeout=2)
         self.assertTrue(result["applied"], result)
-        self.assertEqual({"camera": "picamera", "exposure_us": 4000, "analogue_gain": 1.2, "colour_gains": [1.6, 2.0]},
-                         app.cfg.color_profile["conditions"])
+        self.assertEqual({"camera": "picamera", "exposure_us": 4000, "analogue_gain": 1.2, "colour_gains": [1.6, 2.0],
+                          "sensor_hdr": False}, app.cfg.color_profile["conditions"])
         self.assertEqual("ok", app.profile_check["state"])  # and so it fits right after the calibration
         app.update_config({"exposure_us": 12000})
         self.assertEqual("mismatch", app.profile_check["state"])  # but not after the exposure was changed

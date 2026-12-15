@@ -312,6 +312,43 @@ Verstärkungen und ihrer Farbabstimmung ableitet. Man kann sie lesen, aber nicht
 - **Feinarbeit:** Was dann an Farbstich bleibt, gleichen Weißabgleich in der Software und das
   Farbprofil aus. Bei der USB-Webcam dagegen gibt es einen echten Kelvin-Regler.
 
+## Sensor-HDR der Pi-Kamera (zum Testen)
+
+Die Camera Module 3 kann auf dem Sensor selbst eine lange und eine kurze Belichtung mischen (HDR). Das ist der Regler
+`wide_dynamic_range` am Sensor-Gerät (`/dev/v4l-subdevN`), geschaltet mit `v4l2-ctl`. Standardmäßig ist es **aus**: AmbiCam fährt mit fester
+Belichtung, festem Gain und festen Weißabgleich-Gains, ohne HDR. Der Haken **„Sensor-HDR (Camera Module 3, Test)“** unter „Kamera“ schaltet es
+ein. Warum man es probieren kann: Bei einem hellen HDR-TV muss die feste Belichtung so kurz sein, dass Weiß nicht überstrahlt, und dann fehlt
+im Dunkeln Signal. Mit HDR liefert der Sensor beides in einem Bild.
+
+Was sich dabei ändert, und was ich **nicht** weiß (nicht an deiner Kamera geprüft):
+
+- **Auflösung und Bildrate:** Im HDR-Modus bietet der Sensor nur seinen Modus mit 2304 × 1296 an, die Bildrate ist meines Wissens niedriger als die
+  44 bis 60 Bilder pro Sekunde ohne HDR. Die tatsächliche Rate zeigt die Kopfzeile der Seite.
+- **Belichtung:** Wie `ExposureTime` und Gain im HDR-Modus wirken und ob 700 µs dort möglich sind, ist offen. Probiere es aus und achte auf die Kopfzeile
+  und das Kamerabild.
+- **Tonkurve:** Der Sensor mischt nichtlinear. Das Farbprofil kann das teilweise ausgleichen, aber am Übergang zwischen den Belichtungen sind Farbverschiebungen
+  möglich. Ob es besser oder schlechter wird, zeigt die **Farbkalibrierung**: nach dem Einschalten neu kalibrieren und den Fehler (ΔE) der Gruppen,
+  vor allem „Nacht“ und „Dunkel“, mit dem von vorher vergleichen (zuletzt 3,3 im Mittel, „Nacht“ 3,1).
+
+So geht AmbiCam damit um:
+
+- **Reihenfolge:** HDR wird **vor** dem Öffnen der Kamera geschaltet (Picamera2 liest die Sensormodi beim Start) und **nach** dem Schließen wieder zurückgenommen,
+  aber nur, wenn AmbiCam es eingeschaltet hat. Beim Aus- und Wiedereinschalten mit dem Schalter „AmbiCam“ gilt dasselbe.
+- **Umschalten:** Ändert sich der Haken, wird die Kamera kurz geschlossen und mit der neuen Einstellung wieder geöffnet (ein, zwei Sekunden ohne Bild). Ist
+  AmbiCam aus, wirkt es beim nächsten Einschalten.
+- **Nie ein Fehler:** Fehlt `v4l2-ctl` (Paket `v4l-utils`, auf dem Pi `sudo apt install v4l-utils`), fehlt die Berechtigung für `/dev/v4l-subdev*`, hat die
+  Kamera den Regler nicht oder übernimmt der Sensor den Wert nicht, läuft die Kamera im **normalen Modus**, und unter „Kamera“ steht in Worten, warum.
+- **Liegengeblieben:** Ist HDR nach einem Absturz oder durch ein anderes Programm noch an, obwohl der Haken aus ist, wird es beim Öffnen ausgeschaltet.
+- **Das Profil merkt es sich:** Mit dem Farbprofil wird gespeichert, ob HDR an war. Ändert sich das, meldet die Seite „Farbprofil passt nicht“
+  (auch der Sensor in Home Assistant), denn die Kamera zeichnet dann mit einer ganz anderen Tonkurve.
+- **Zum Zurückgehen** den Haken ausschalten und speichern.
+
+Ob dein Pi es kann, zeigt:
+
+```sh
+for d in /dev/v4l-subdev*; do echo "$d"; v4l2-ctl -d "$d" -l | grep -i wide_dynamic_range; done
+```
+
 ## Einmessen
 
 Zuerst immer: WLED-Adresse und LED-Zahlen eintragen. Danach die Ecke, an der LED 1 sitzt,
@@ -911,6 +948,7 @@ python -m unittest discover -s tests   # oder wie gewohnt, nur im aktuellen Pyth
 | `ambicam/letterbox.py` | Erkennung von Filmbalken (21:9), damit die LEDs dem sichtbaren Bild folgen |
 | `ambicam/wled.py` | WLED-Echtzeitpakete (DRGB/DNRGB) und Abfrage von `/json/info` |
 | `ambicam/sources.py` | Pi-Kamera (feste Belichtung, Weißabgleich, Fokus; ganz abschaltbar), Video, Simulation |
+| `ambicam/sensorhdr.py` | Sensor-HDR der Camera Module 3 über `v4l2-ctl` schalten (vor dem Öffnen der Kamera, danach zurück), ohne je einen Fehler zu werfen |
 | `ambicam/usbcam.py` | USB-Webcam mit festen Reglern über `v4l2-ctl` |
 | `ambicam/stderrfilter.py` | blendet die JPEG-Warnung der Webcam aus der Fehlerausgabe aus und zählt sie |
 | `ambicam/pipeline.py` | Kamera-Schleife (Zielfarben, Kamera ein/aus) und Ausgabetakt (Glättung → WLED) |

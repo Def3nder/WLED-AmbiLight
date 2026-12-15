@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from .config import Config
+from .sensorhdr import SensorHdr
 
 
 class FrameSource:
@@ -15,6 +16,7 @@ class FrameSource:
 
     supports_controls = False
     supports_colour_gains = False  # red/blue gains of the white balance can be set (and are used by cfg.colour_gains)
+    supports_sensor_hdr = False    # the sensor can merge two exposures itself (see sensorhdr.py)
     kind = "other"  # "pi", "usb" or "other": decides which camera settings the web UI shows
     notes: list[str] = []  # what the camera could not be set to (shown in the web UI)
     gain_key: str | None = None  # name of the gain setting in the config, if the camera has one
@@ -48,6 +50,7 @@ class PiCameraSource(FrameSource):
 
     supports_controls = True
     supports_colour_gains = True
+    supports_sensor_hdr = True
     kind = "pi"
     gain_key = "analogue_gain"
 
@@ -61,8 +64,20 @@ class PiCameraSource(FrameSource):
     can_power_down = True
     cam = None  # None while the camera is switched off
 
-    def __init__(self, cfg: Config) -> None:
+    def __init__(self, cfg: Config, hdr: SensorHdr | None = None) -> None:
+        self._hdr = hdr or SensorHdr()
+        self.hdr_state: dict = {"requested": False, "active": False, "device": None, "note": ""}
         self._open(cfg)
+
+    @property
+    def notes(self) -> list[str]:  # type: ignore[override]
+        h = self.hdr_state
+        if h["active"]:
+            return ["Sensor-HDR ist an: der Sensor liefert 2304 × 1296 (das Bild wird heruntergerechnet), die Bildrate kann niedriger "
+                    "sein. Nach dem Ein- oder Ausschalten Farben neu kalibrieren."]
+        if h["requested"]:
+            return [f"Sensor-HDR ist angefordert, aber nicht aktiv: {h['note']} Die Kamera läuft im normalen Modus."]
+        return []
 
     def _open(self, cfg: Config) -> None:
         try:
@@ -70,9 +85,11 @@ class PiCameraSource(FrameSource):
         except ImportError:
             raise RuntimeError("picamera2 fehlt – auf dem Pi: sudo apt install python3-picamera2 "
                                "(und kein Python aus einer venv ohne --system-site-packages)") from None
+        self.hdr_state = self._hdr.apply(cfg.sensor_hdr)  # before the camera is opened: it reads the sensor modes when it starts
         try:
             self.cam = Picamera2()
         except (RuntimeError, IndexError) as e:
+            self._hdr.release()
             raise RuntimeError(
                 "Keine Raspberry-Pi-Kamera gefunden. Pi ausschalten, Kamerakabel an beiden Enden prüfen "
                 "(am Pi 5 das 22-polige Adapterkabel), dann `rpicam-hello --list-cameras` ausführen. "
@@ -95,6 +112,7 @@ class PiCameraSource(FrameSource):
                 cam.stop()
             finally:
                 cam.close()  # releases the sensor and its pipeline: the camera is really off
+                self._hdr.release()  # normal mode again (only if we switched HDR on), for whoever uses the camera next
 
     def power_up(self, cfg: Config) -> None:
         if self.cam is None:

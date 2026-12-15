@@ -270,8 +270,10 @@
           <div class="hint" data-cam="pi" style="grid-column: 1 / -1; margin: -4px 0 0">
             Die Pi-Kamera nimmt im manuellen Betrieb keine Farbtemperatur in Kelvin an, sondern diese zwei Verstärkungen.
             Mehr Rot macht das Bild wärmer, mehr Blau kälter. Am einfachsten: weißes Testbild zeigen und
-            <b>„Kamera-Weißabgleich“</b> drücken. Das setzt beide Werte und nennt die Farbtemperatur, die die Kamera dabei
-            geschätzt hat. Den Rest gleicht das Farbprofil aus.</div>
+            <b>„Kamera-Weißabgleich“</b> drücken. Das stellt beide Werte so ein, dass Weiß auf dem Bildschirm neutral ist
+            (gemessen wird nur der Bildschirm). Den Rest gleicht das Farbprofil aus.</div>
+          <label class="check" data-cam="pi" title="Der Sensor mischt eine lange und eine kurze Belichtung selbst. Test: die Kamera wird neu geöffnet, der Sensor liefert dann 2304 × 1296, die Bildrate kann niedriger sein. Danach Farben neu kalibrieren."><input type="checkbox" name="sensor_hdr"> Sensor-HDR (Camera Module 3, Test)</label>
+          <div id="hdrNote" class="hint" data-cam="pi" style="grid-column: 1 / -1; margin: -4px 0 0"></div>
           <label data-cam="usb">Verstärkung (Gain)<input name="usb_gain" type="number" step="1" min="0" max="255"></label>
           <label data-cam="usb">Farbtemperatur (K)<input name="usb_white_balance_k" type="number" step="100" min="2000" max="10000"></label>
           <label data-cam="usb">Netzfrequenz<select name="mains_hz"><option value="50">50 Hz (Europa)</option><option value="60">60 Hz</option></select></label>
@@ -704,6 +706,9 @@ async function poll() {
     for (const o of $("#exposure").options) o.disabled = Number(o.value) > 1e6 / camFps + 1;
     document.querySelectorAll("[data-cam]").forEach((el) => el.style.display = el.dataset.cam === cam.kind ? "" : "none");
     document.querySelectorAll('[data-cal="camera-awb"]').forEach((el) => el.style.display = cam.auto_white_balance ? "" : "none");
+    const hdr = cam.sensor_hdr;
+    $("#hdrNote").textContent = !hdr ? "" : hdr.active ? `Sensor-HDR ist an (Gerät ${hdr.device}). Danach Farben neu kalibrieren.`
+      : hdr.requested ? `Sensor-HDR angefordert, aber nicht aktiv: ${hdr.note}` : "";
     $("#camNotes").innerHTML = cam.notes.map((n) => "• " + n.replace(/</g, "&lt;")).join("<br>");
     if (!formLoaded) {
       fillForm(status.config); formLoaded = true;

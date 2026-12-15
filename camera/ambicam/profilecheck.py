@@ -21,7 +21,8 @@ def capture_conditions(cfg) -> dict:
     if cfg.camera == "usb":
         cond.update(usb_gain=int(cfg.usb_gain), usb_white_balance_k=int(cfg.usb_white_balance_k))
     else:
-        cond.update(analogue_gain=float(cfg.analogue_gain), colour_gains=[float(g) for g in cfg.colour_gains])
+        cond.update(analogue_gain=float(cfg.analogue_gain), colour_gains=[float(g) for g in cfg.colour_gains],
+                    sensor_hdr=bool(cfg.sensor_hdr))
     return cond
 
 
@@ -74,6 +75,10 @@ def check_profile(cfg) -> dict:
         more = f"{ratio:.1f}× so viel Licht" if ratio > 1 else f"{1.0 / ratio:.1f}× weniger Licht"
         messages.append(f"Belichtung: Das Profil wurde bei {_describe(cond)} ({source}) gemessen, jetzt läuft die Kamera mit "
                         f"{_describe(now)} – {more}. Das Profil liest die Werte dadurch zu hell, besonders die dunklen.")
+    if bool(cond.get("sensor_hdr", False)) != bool(now.get("sensor_hdr", False)):
+        was = "an" if cond.get("sensor_hdr") else "aus"
+        messages.append(f"Sensor-HDR war beim Profil {was}, jetzt ist er {'aus' if was == 'an' else 'an'}: die Kamera zeichnet "
+                        "dann mit einer ganz anderen Tonkurve, das Profil passt nicht mehr.")
     for name, label in (("colour_gains", "Kamera-Weißabgleich (Rot/Blau)"),):
         a, b = cond.get(name), now.get(name)
         if a and b and any(max(x, y) / max(min(x, y), 1e-9) > GAIN_TOLERANCE for x, y in zip(a, b)):

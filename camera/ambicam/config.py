@@ -109,6 +109,7 @@ class Config:
     camera_height: int = 864
     fps: int = 60
     exposure_us: int = 8333  # 1/120 s: one refresh period of the 120 Hz panel, avoids banding
+    sensor_hdr: bool = False  # Camera Module 3: let the sensor merge two exposures (HDR mode; see sensorhdr.py). Test option
     analogue_gain: float = 2.0
     colour_gains: list = field(default_factory=lambda: [1.8, 1.6])  # red, blue
     lens_position: float = 0.25  # dioptres = 1 / distance in metres (4 m)

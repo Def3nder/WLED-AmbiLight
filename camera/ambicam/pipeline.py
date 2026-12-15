@@ -56,6 +56,7 @@ class Ambilight(threading.Thread):
         self.sender = WledSender()
         self.letterbox = LetterboxDetector()
         self.dark_tone = DarkToneStabilizer()
+        self._reopen_camera = False  # the camera has to be opened again (a setting that is only read when it opens changed)
         self.last_balance: dict | None = None  # how the last white balance of the camera went (see _balance_on_screen)
         self._ambilight_was_on = False  # Ambilight was on when AmbiCam was switched off: it goes on again with it
         if not cfg.camera_enabled and cfg.enabled:
@@ -162,6 +163,9 @@ class Ambilight(threading.Thread):
                 changed.add("corners")
             if changed & {"camera_enabled"}:
                 self._wake.set()  # the camera loop reacts at once
+            if "sensor_hdr" in changed and self.source.supports_sensor_hdr:
+                self._reopen_camera = True  # the sensor mode is chosen when the camera opens
+                self._wake.set()
             if changed:
                 self._rebuild()
                 if changed & CAMERA_KEYS and self.source.supports_controls:
@@ -601,6 +605,21 @@ class Ambilight(threading.Thread):
         log.info("Kamera an")
         return True
 
+    def _reopen_camera_now(self) -> None:
+        """Close the camera so that the loop opens it again with the current settings (sensor HDR is read at the start)."""
+        self._reopen_camera = False
+        if self._camera_off:
+            return  # it opens with the new setting when it goes on
+        with self.lock:
+            self._camera_off = True
+            self.stats["fps"] = 0.0
+            self._arrivals.clear()
+        try:
+            self.source.power_down()
+        except Exception as e:
+            log.warning("Kamera schließen: %s", e)
+        log.info("Kamera wird mit geänderter Einstellung neu geöffnet")
+
     def run(self) -> None:
         out = threading.Thread(target=self._output_loop, name="output", daemon=True)
         out.start()
@@ -608,6 +627,8 @@ class Ambilight(threading.Thread):
         t_last = time.monotonic()
         unwanted_since: float | None = None
         while not self._halt.is_set():
+            if self._reopen_camera:
+                self._reopen_camera_now()
             if self._camera_wanted():
                 unwanted_since = None
                 if self._camera_off:
@@ -749,6 +770,8 @@ class Ambilight(threading.Thread):
                 "camera_on": not self._camera_off,
                 "camera_controls": self.source.supports_controls,
                 "camera": {"kind": self.source.kind, "notes": list(self.source.notes),
+                           "sensor_hdr": getattr(self.source, "hdr_state", None),
+                           "supports_sensor_hdr": bool(self.source.supports_sensor_hdr),
                            "auto_white_balance": bool(self.source.supports_colour_gains)},
                 "mqtt": self.mqtt.status() if self.mqtt is not None else {"enabled": False},
                 "drift": {k: v for k, v in self.drift.items() if k != "suggested"},
