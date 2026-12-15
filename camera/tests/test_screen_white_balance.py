@@ -39,8 +39,10 @@ class GainCamera(SimulatedRoom):
     kind = "pi"
     NEUTRAL = (1 / 0.45, 1 / 0.70)
 
-    def __init__(self, sens=(0.45, 1.0, 0.70), room_tint=(1.0, 1.0, 1.0), **kw):
+    def __init__(self, sens=(0.45, 1.0, 0.70), room_tint=(1.0, 1.0, 1.0), ccm=None, out_gamma=2.2, **kw):
         super().__init__(fps=60, wall=kw.pop("wall", 120), distractors=True, **kw)
+        self.ccm = np.eye(3) if ccm is None else np.asarray(ccm, np.float32)  # mixes the channels after the gains, like a real camera
+        self.out_gamma = out_gamma
         self.sens = np.array(sens, float)
         self.room_tint = np.array(room_tint, float)
         self.gains = [1.5, 2.8]
@@ -61,7 +63,8 @@ class GainCamera(SimulatedRoom):
         if frame.shape[:2] == self._outside.shape:
             lin = np.where(self._outside[..., None] > 0.5, lin * self.room_tint, lin)
         mult = self.sens * np.array([self.gains[0], 1.0, self.gains[1]]) * (self.exposure_us / 8333.0)
-        out = np.clip(lin * mult, 0.0, 1.0) ** (1 / 2.2) * 255.0
+        mixed = np.einsum("ij,hwj->hwi", self.ccm, lin * mult)
+        out = np.clip(mixed, 0.0, 1.0) ** (1 / self.out_gamma) * 255.0
         return out[..., ::-1].astype(np.uint8)
 
 
@@ -98,11 +101,34 @@ class ScreenWhiteBalanceTest(unittest.TestCase):
         self.assertEqual([round(g, 3) for g in gains], self.app.cfg.colour_gains)  # stored
         info = self.app.last_balance
         self.assertTrue(info["converged"], info)
-        self.assertLessEqual(info["rounds"], 5)
+        self.assertLessEqual(info["rounds"], 7)  # the start, two test steps and a few corrections
+        self.assertEqual(info["rounds"], len(info["history"]))
+        self.assertEqual([1.5, 2.8], info["history"][0][:2])  # the first measurement is the start
         self.assertLess(abs(info["red_to_green"] - 1.0), BALANCE_TOLERANCE + 1e-9)
         self.assertLess(abs(info["blue_to_green"] - 1.0), BALANCE_TOLERANCE + 1e-9)
         white = self.white(tv, room)
         self.assertLess(white.max() / white.min(), 1.06, f"the white of the screen is neutral now: {white}")
+
+    def test_it_also_works_when_the_camera_mixes_the_channels_and_has_another_tone_curve(self):
+        """A color matrix with strong negative terms and a gamma of 1.8: the case where a simple per-channel rule goes wrong."""
+        ccm = [[1.6, -0.4, -0.2], [-0.3, 1.5, -0.2], [-0.1, -0.5, 1.6]]
+        self.app, tv, room = setup(room=GainCamera(ccm=ccm, out_gamma=1.8))
+        self.app.camera_auto_white(show_white=True)
+        info = self.app.last_balance
+        self.assertTrue(info["converged"], info)
+        white = self.white(tv, room)
+        self.assertLess(white.max() / white.min(), 1.06, f"neutral: {white} after {info['history']}")
+
+    def test_the_status_carries_the_last_run_so_it_can_be_read_afterwards(self):
+        self.app, _, _ = setup()
+        self.assertIsNone(self.app.status()["white_balance"])  # nothing run yet
+        self.app.camera_auto_white(show_white=True)
+        wb = self.app.status()["white_balance"]
+        self.assertTrue(wb["converged"])
+        self.assertEqual(wb["rounds"], len(wb["history"]))
+        for row in wb["history"]:
+            self.assertEqual(4, len(row))  # red gain, blue gain, R/G, B/G
+        self.assertIn(self.app.cfg.colour_gains, [row[:2] for row in wb["history"]])  # the gains that were kept were measured
 
     def test_the_white_was_shown_by_the_pi_and_the_tv_goes_back(self):
         self.app, tv, _ = setup()

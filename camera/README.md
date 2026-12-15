@@ -296,9 +296,15 @@ Verstärkungen und ihrer Farbabstimmung ableitet. Man kann sie lesen, aber nicht
 - **Einfacher:** Der Knopf **„Kamera-Weißabgleich“** (TV zeigt Weiß) stellt beide Werte ein und
   trägt sie ein. **Gemessen wird nur im Inneren des Bildschirms**, in demselben Bereich wie bei allen anderen Messungen, und nicht
   im ganzen Bild: Die eingebaute Automatik der Kamera wertete früher das **ganze Bild** aus, sodass Lampen, Wand und Holz im Raum
-  das Ergebnis bestimmten (der TV kam dann bläulich an, bei einem Wert wie Rot 1,5 und Blau 2,8). Jetzt zeigt der Pi Weiß, misst
-  Rot/Grün und Blau/Grün des Bildschirms und passt Rot- und Blau-Verstärkung in einigen Runden an, bis das Weiß neutral ist (innerhalb
-  von 2 %). Die Meldung nennt die Runden und die Verhältnisse. Die **Ecken müssen festgelegt sein**.
+  das Ergebnis bestimmten (der TV kam dann bläulich an, bei einem Wert wie Rot 1,5 und Blau 2,8). Jetzt zeigt der Pi Weiß und
+  misst nur den Bildschirm. Er nimmt dabei **nichts über die Kamera an** (weder ihre Kennlinie noch, dass Rot und Blau nur auf ihren
+  eigenen Kanal wirken: eine echte Kamera mischt die Kanäle nach dem Weißabgleich noch einmal durch eine Farbmatrix). Stattdessen
+  probiert er aus: zwei kleine Testschritte (etwas mehr Rot, etwas mehr Blau) zeigen, wie **diese** Kamera reagiert, daraus rechnet er die
+  Gains (Newton-Verfahren im Logarithmus) und korrigiert nach; ein Schritt wird nur übernommen, wenn das Weiß dadurch neutraler wird, sonst
+  halbiert. Ziel: Rot/Grün und Blau/Grün innerhalb von 2 % von 1. Das sind meist 4 bis 7 Messungen, höchstens 12. Wird ein Kanal abgeschnitten, bleibt
+  der Punkt außen vor, er wird weder als bester Stand gemerkt noch zum Lernen benutzt. Die Meldung nennt die Messungen und die Verhältnisse; der ganze
+  Verlauf (Gains und Verhältnisse jeder Messung) steht im Status (`white_balance.history`), damit sich ein Lauf auch nachträglich ansehen lässt.
+  Die **Ecken müssen festgelegt sein**.
 - **Belichtung dabei:** Weiß darf nicht überstrahlen, sonst ist die Messung wertlos (ein abgeschnittener Kanal lässt sich nicht
   ausgleichen). Ist Weiß bei deiner Belichtung überstrahlt, misst AmbiCam **kurz mit kürzerer Belichtung** (halbiert bis zu fünfmal)
   und stellt danach alles wieder auf deine Einstellung. Deine Belichtung ändert sich dadurch nicht, die Gains sind davon unabhängig.
@@ -897,6 +903,7 @@ python -m unittest discover -s tests   # oder wie gewohnt, nur im aktuellen Pyth
 | `ambicam/calibration.py` | Ein-Knopf-Einmessen und Farbkalibrierung: TV-Steuerung per adb, Messung, Selbsttest |
 | `ambicam/colorprofile.py` | Referenzfarben, Anpassung (Kennlinien + Farbmatrix), Fehlermessung mit Auslassen je einer Farbe |
 | `ambicam/darktone.py` | Dunkelton-Stabilisierung: dunkle LEDs übernehmen den Farbton der Umgebung, langsam |
+| `ambicam/whitebalance.py` | Weißabgleich der Kamera auf dem Bildschirm: rechnet die Rot-/Blau-Gains aus gemessenen Testschritten (Newton im Logarithmus) |
 | `ambicam/profilecheck.py` | passt das Farbprofil noch zur Kamera-Einstellung? Vermerk, Warnung und Belichtungsausgleich |
 | `ambicam/colors.py` | Zonenmittel, Schwarzwert, Weißabgleich, Farbverstärkung, Sättigung, Vibrance, Weichzeichnung über die LEDs |
 | `ambicam/smoothing.py` | Glättung (Feder, adaptiv, exponentiell) und Flackerschutz |

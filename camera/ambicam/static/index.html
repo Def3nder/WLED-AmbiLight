@@ -604,7 +604,7 @@ document.querySelectorAll("[data-cal]").forEach((b) => b.onclick = async () => {
   say(hasTv ? `${name}: zeige das Testbild am TV und messe … (kann bis zu 15 s dauern)` : `${name}: messe …`);
   try {
     const r = await api("/api/calibrate", {what: b.dataset.cal});
-    const bal = r.balance, how = bal ? ` (nur am Bildschirm gemessen, ${bal.rounds} Runde${bal.rounds === 1 ? "" : "n"}: Rot/Grün ${bal.red_to_green}, Blau/Grün ${bal.blue_to_green}` +
+    const bal = r.balance, how = bal ? ` (nur am Bildschirm gemessen, ${bal.rounds} Messung${bal.rounds === 1 ? "" : "en"}: Rot/Grün ${bal.red_to_green}, Blau/Grün ${bal.blue_to_green}` +
       (bal.converged ? "" : ", noch nicht ganz neutral – Messung wiederholen") + ")" : "";  // not "b": that is the button
     say(`${name} gemessen: ${JSON.stringify(r[key])}${how}` + (r.shown ? " (Testbild vom Pi gezeigt)"
         : " – ohne TV-Adresse wurde gemessen, was der TV gerade zeigt"), r.shown ? "ok" : "");

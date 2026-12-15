@@ -20,6 +20,7 @@ from .colors import ColorPipeline, blur_along_strip, blur_sigma, white_gains, zo
 from .config import CAMERA_KEYS, FLIP_KEYS, Config
 from .darktone import DarkToneStabilizer
 from .layout import balance_weights
+from .whitebalance import balance_gains
 from .letterbox import LetterboxDetector
 from .profilecheck import check_profile, exposure_scale, profile_black
 from .smoothing import OutputStage, Smoother
@@ -35,9 +36,8 @@ DRIFT_INTERVAL = 30.0  # s between checks whether the camera has moved
 BALANCE_CLIP = 235.0           # white at the screen may not be brighter than this for the white balance (no clipped channel)
 BALANCE_MIN_GREEN = 30.0       # and not darker (green) than this
 BALANCE_MIN_EXPOSURE_US = 100  # the shortest exposure tried for it
-BALANCE_ROUNDS = 6
+BALANCE_MEASUREMENTS = 12      # at most so many measurements of the white (two of them are the test steps of the solver)
 BALANCE_TOLERANCE = 0.02       # red/green and blue/green of the white within 2 % of each other
-BALANCE_POWER = 1.9            # the gain acts on the light, the picture is about gamma 2.2: a little less than that damps the steps
 BALANCE_MIN_GAIN, BALANCE_MAX_GAIN = 0.3, 8.0
 DRIFT_SCREEN_DARK = 30.0  # mean brightness of the rectified screen below which the TV counts as off
 CAMERA_OFF_DELAY = 3.0  # s with AmbiCam switched off before the camera is really switched off (no restart on a quick on/off)
@@ -56,6 +56,7 @@ class Ambilight(threading.Thread):
         self.sender = WledSender()
         self.letterbox = LetterboxDetector()
         self.dark_tone = DarkToneStabilizer()
+        self.last_balance: dict | None = None  # how the last white balance of the camera went (see _balance_on_screen)
         self._ambilight_was_on = False  # Ambilight was on when AmbiCam was switched off: it goes on again with it
         if not cfg.camera_enabled and cfg.enabled:
             cfg.enabled = False  # a stored state that makes no sense: nothing to send without a camera
@@ -446,27 +447,23 @@ class Ambilight(threading.Thread):
                 "Weiß ist auch bei der kürzesten Belichtung überbelichtet – Verstärkung der Kamera senken oder die Helligkeit des TV")
         if float(white[1]) < BALANCE_MIN_GREEN:
             raise calibration.CalibrationError("Der Bildschirm ist zu dunkel für den Weißabgleich – zeigt der TV Weiß?")
-        # 2. adjust red and blue until the white of the screen is neutral (a few rounds: the camera's tone curve is not linear)
-        ratios = [1.0, 1.0, 1.0]
-        rounds = 0
+        # 2. adjust red and blue until the white of the screen is neutral. The solver measures how this camera reacts to its gains
+        #    (test steps) instead of assuming a tone curve and independent channels; see whitebalance.py
+        def measure(trial: list[float]) -> np.ndarray:
+            self.source.apply_controls(dataclasses.replace(cfg, exposure_us=exposure, colour_gains=list(trial)))
+            time.sleep(cfg.exposure_settle_s)
+            self.capture_average(2)  # frames still in flight have the old gains
+            return calibration.measure_screen(self, 5)
+
         with self.exposure_override(exposure):
-            for rounds in range(1, BALANCE_ROUNDS + 1):
-                rgb = calibration.measure_screen(self, 5)
-                ratios = [float(rgb[1] / max(rgb[0], 1e-3)), 1.0, float(rgb[1] / max(rgb[2], 1e-3))]  # what red / blue still miss
-                if max(abs(ratios[0] - 1.0), abs(ratios[2] - 1.0)) < BALANCE_TOLERANCE:
-                    break
-                for k, i in ((0, 0), (1, 2)):
-                    step = float(np.clip(ratios[i] ** BALANCE_POWER, 0.5, 2.0))
-                    gains[k] = float(np.clip(gains[k] * step, BALANCE_MIN_GAIN, BALANCE_MAX_GAIN))
-                self.source.apply_controls(dataclasses.replace(cfg, exposure_us=exposure, colour_gains=list(gains)))
-                time.sleep(cfg.exposure_settle_s)
-                self.capture_average(2)  # frames still in flight have the old gains
+            result = balance_gains(measure, gains, tolerance=BALANCE_TOLERANCE, max_measurements=BALANCE_MEASUREMENTS,
+                                   min_gain=BALANCE_MIN_GAIN, max_gain=BALANCE_MAX_GAIN, clip_at=BALANCE_CLIP + 15.0)
         self.last_balance = {
-            "rounds": rounds, "converged": max(abs(ratios[0] - 1.0), abs(ratios[2] - 1.0)) < BALANCE_TOLERANCE,
-            "red_to_green": round(1.0 / ratios[0], 3), "blue_to_green": round(1.0 / ratios[2], 3),
-            "measured_at_us": int(exposure),
+            "rounds": result.measurements, "converged": result.converged,
+            "red_to_green": round(result.ratios[0], 3), "blue_to_green": round(result.ratios[1], 3),
+            "measured_at_us": int(exposure), "history": result.history,
         }
-        return gains
+        return list(result.gains)
 
     def _tv_ready(self):
         """A connected, awake TV. The connection is reused for five minutes, so that clicking through colors is quick."""
@@ -758,6 +755,7 @@ class Ambilight(threading.Thread):
                 "color_profile": ({"created": self.cfg.color_profile.get("created"),
                                    **self.cfg.color_profile.get("summary", {})}
                                   if self.cfg.color_profile else None),
+                "white_balance": self.last_balance,
                 "profile_check": {**self.profile_check, "black_excess": [round(float(v), 2) for v in self.colors.black_excess],
                                   "scale": round(float(self.colors.input_scale), 3)},
                 "calibration": dict(self.calibration),

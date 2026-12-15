@@ -100,7 +100,7 @@ const document = {{querySelectorAll: () => buttons}};
         text = [c[1] for c in self.messages(calls) if c[1].startswith("Kamera-Weißabgleich gemessen")][0]
         self.assertIn("[2.207,1.444]", text)
         self.assertIn("nur am Bildschirm gemessen", text)
-        self.assertIn("3 Runden", text)
+        self.assertIn("3 Messungen", text)
         self.assertIn("Rot/Grün 1.004", text)
         self.assertIn("Blau/Grün 0.996", text)
         self.assertNotIn("noch nicht ganz neutral", text)
@@ -112,8 +112,8 @@ const document = {{querySelectorAll: () => buttons}};
         resp["camera-awb"] = {"colour_gains": [8.0, 1.4], "shown": True,
                               "balance": {**self.BALANCE, "rounds": 1, "converged": False}}
         text = [c[1] for c in self.messages(self.run_buttons(resp, cals=("camera-awb",))) if "gemessen:" in c[1]][0]
-        self.assertIn("1 Runde:", text)
-        self.assertNotIn("1 Runden", text)
+        self.assertIn("1 Messung:", text)
+        self.assertNotIn("1 Messungen", text)
         self.assertIn("noch nicht ganz neutral", text)
 
     def test_a_camera_without_balance_details_and_without_a_tv_address(self):
