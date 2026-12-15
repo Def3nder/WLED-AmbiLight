@@ -356,6 +356,19 @@ So geht AmbiCam damit um:
 - **Das Profil merkt es sich:** Mit dem Farbprofil wird gespeichert, ob HDR an war. Ändert sich das, meldet die Seite „Farbprofil passt nicht“
   (auch der Sensor in Home Assistant), denn die Kamera zeichnet dann mit einer ganz anderen Tonkurve.
 - **Zum Zurückgehen** den Haken ausschalten und speichern.
+- **Vergleich an der echten Kamera (2026-12-15, immer Verstärkung 1,12, mittlerer Fehler ΔE der Farbkalibrierung):**
+
+  | Einstellung | Fehler | Bilder/s | Pastell | Haut | Dunkel | Nacht |
+  |---|---|---|---|---|---|---|
+  | HDR an, 1/60 s | 21,3 (neues Modell 15,0) | 30 | 10,6 | 6,0 | 28,2 | 8,6 |
+  | HDR an, 1/500 s | 7,85 | 30 | 19,9 | 10,4 | 7,4 | 4,1 |
+  | HDR an, 1/1000 s | 4,06 | 30 | 6,6 | 5,7 | 5,7 | 3,6 |
+  | **HDR aus, 1/1000 s** | **3,47** | **43** | **5,3** | **4,9** | **3,5** | **3,2** |
+
+  **Ergebnis: Das HDR bringt hier nichts.** Eine Belichtungsreihe mit HDR (700 bis 16600 µs) zeigte, dass Dunkles und satte Farben sich nicht
+  zugleich verbessern lassen: Ab etwa 2800 µs schneiden Rot und Blau ab, darunter fehlt dem Dunklen das Signal (Grau 16 misst bei 1000 µs nur
+  1,6). Bei der kurzen Belichtung, mit der die satten Farben noch passen, sieht das HDR aus wie eine normale Kamera, kostet aber gut ein Drittel der
+  Bildrate. Ohne HDR ist der Fehler kleiner und die Bildrate höher. Der Haken bleibt deshalb **aus** (Standard).
 - **Das Farbprofil kennt dafür ein zweites Modell (Helligkeits-Verstärkung):** Das Sensor-HDR hebt jedes Pixel um eine Verstärkung an, die von
   der Helligkeit des **Pixels** abhängt (dunkel stark, hell kaum), nicht je Farbkanal. Die Kalibrierung rechnet deshalb zwei Modelle durch, das
   bisherige je Kanal und das neue (die Helligkeit des Pixels wird über die Tabelle der Grautreppe zurückgerechnet, alle drei Kanäle um denselben
