@@ -29,10 +29,11 @@ class FakeV4l2:
     """A stand-in for `v4l2-ctl` and the device files: which sub-device has the control, what value it has, what goes wrong."""
 
     def __init__(self, devices=("/dev/v4l-subdev0", "/dev/v4l-subdev1", "/dev/v4l-subdev2"), hdr_device="/dev/v4l-subdev2",
-                 value=0, tool=True, set_error=None, ignore_set=False, timeout=False, list_returncode=0):
+                 value=0, tool=True, set_error=None, ignore_set=False, timeout=False, list_returncode=0, grabbed=False):
         self.devices, self.hdr_device, self.value = list(devices), hdr_device, value
         self.tool, self.set_error, self.ignore_set, self.timeout = tool, set_error, ignore_set, timeout
         self.list_returncode = list_returncode
+        self.grabbed = grabbed  # the camera is open in some program: the control is locked
         self.calls: list[list[str]] = []
 
     def which(self, name):
@@ -49,11 +50,14 @@ class FakeV4l2:
         if "-l" in cmd:
             text = "User Controls\n\n      brightness 0x00980900 (int)    : min=0 max=255 value=128\n"
             if dev == self.hdr_device:
-                text += f"      wide_dynamic_range 0x009a0915 (bool)   : default=0 value={self.value}\n"
+                flags = ("grabbed, " if self.grabbed else "") + "modify-layout, has-min-max"
+                text += f"      wide_dynamic_range 0x009a0915 (bool)   : default=0 value={self.value} flags={flags}\n"
             return subprocess.CompletedProcess(cmd, self.list_returncode, text, "")
         if "-C" in cmd:
             return subprocess.CompletedProcess(cmd, 0, f"wide_dynamic_range: {self.value}\n", "")
         if "--set-ctrl" in cmd:
+            if self.grabbed:  # what the real tool says for a locked control
+                return subprocess.CompletedProcess(cmd, 1, "", "VIDIOC_S_EXT_CTRLS: failed: Device or resource busy")
             if self.set_error:
                 return subprocess.CompletedProcess(cmd, 1, "", self.set_error)
             if not self.ignore_set:
@@ -159,6 +163,54 @@ class SensorHdrTest(unittest.TestCase):
         state = FakeV4l2(list_returncode=1).hdr().apply(True)
         self.assertFalse(state["active"])
         self.assertTrue(state["note"])
+
+    def test_a_locked_control_is_not_touched_and_the_note_says_the_camera_is_in_use(self):
+        """As on the Pi while the service has the camera open: flags=grabbed, modify-layout, has-min-max."""
+        v = FakeV4l2(grabbed=True)
+        h = v.hdr()
+        state = h.apply(True)
+        self.assertFalse(state["active"])
+        self.assertIn("gesperrt", state["note"])
+        self.assertIn("geöffnet", state["note"])
+        self.assertEqual([], v.sets(), "no attempt: it would only fail")
+        self.assertFalse(h.enabled_by_us)
+        h.release()
+        self.assertEqual([], v.sets())
+
+    def test_a_locked_control_that_is_already_as_wanted_is_fine(self):
+        on = FakeV4l2(grabbed=True, value=1)
+        state_on = on.hdr().apply(True)                          # on, wanted on: nothing to change
+        self.assertTrue(state_on["active"])
+        self.assertEqual("", state_on["note"], "no complaint about the lock when nothing has to change")
+        off = FakeV4l2(grabbed=True, value=0)
+        state = off.hdr().apply(False)                           # off, wanted off
+        self.assertEqual("", state["note"])
+        self.assertEqual([], on.sets() + off.sets())
+
+    def test_a_locked_control_that_is_on_but_not_wanted_is_left_alone_without_an_error(self):
+        v = FakeV4l2(grabbed=True, value=1)
+        state = v.hdr().apply(False)
+        self.assertEqual("", state["note"])  # not wanted: no complaint
+        self.assertEqual([], v.sets())
+
+    def test_the_lock_is_asked_every_time(self):
+        v = FakeV4l2(grabbed=True)
+        h = v.hdr()
+        self.assertIn("gesperrt", h.apply(True)["note"])
+        v.grabbed = False  # the other program closed the camera
+        self.assertTrue(h.apply(True)["active"])
+        self.assertEqual(["wide_dynamic_range=1"], v.sets())
+
+    def test_the_real_listing_of_the_users_pi(self):
+        """The text `v4l2-ctl -l` printed on his Pi: found, and read as locked."""
+        line = "             wide_dynamic_range 0x009a0915 (bool)   : default=0 value=0 flags=grabbed, modify-layout, has-min-max"
+
+        def run(cmd, **kw):
+            dev = cmd[cmd.index("-d") + 1]
+            return subprocess.CompletedProcess(cmd, 0, line + "\n" if dev == "/dev/v4l-subdev0" else "", "")
+        h = SensorHdr(run=run, find_devices=lambda p: ["/dev/v4l-subdev1", "/dev/v4l-subdev0"], which=lambda n: "/usr/bin/v4l2-ctl")
+        self.assertEqual("/dev/v4l-subdev0", h.find())
+        self.assertTrue(h.is_grabbed())
 
     def test_the_value_is_read_back_whatever_the_format(self):
         for text in ("wide_dynamic_range: 1\n", "wide_dynamic_range=1", "wide_dynamic_range : 1  \n"):
@@ -376,6 +428,48 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual("ok", check_profile(self.cfg(True, dict(self.BASE, sensor_hdr=True)))["state"])
         self.assertEqual("ok", check_profile(self.cfg(False, dict(self.BASE)))["state"])  # no key: was off
         self.assertEqual("mismatch", check_profile(self.cfg(True, dict(self.BASE)))["state"])
+
+
+class CalibrationWarningTest(unittest.TestCase):
+    """Measured on his camera: with sensor HDR on (and 1/60 s) the mean error was 20.0 instead of 3.3; the camera lifts dark colors
+    and squeezes the bright ones (white 203, gray 192 -> 198), which a profile cannot undo. The calibration says so."""
+
+    def test_the_warning_only_for_hdr_and_only_when_the_error_is_high(self):
+        from ambicam.calibration import HDR_ERROR_LIMIT, hdr_warning
+
+        self.assertIsNone(hdr_warning(False, 20.0), "without HDR the warning would be a lie")
+        self.assertIsNone(hdr_warning(True, 3.3))
+        self.assertIsNone(hdr_warning(True, HDR_ERROR_LIMIT))
+        text = hdr_warning(True, 19.98)
+        self.assertIn("ΔE 20.0", text)
+        self.assertIn("ohne Sensor-HDR", text)
+
+    def test_the_result_of_a_calibration_carries_it(self):
+        from test_calibration import FakeTv
+        from test_colorprofile import CAM_GAMMA, CAM_MATRIX
+
+        from ambicam import calibration
+        from ambicam.calibration import run_color_calibration
+
+        real = calibration.build_profile
+
+        def worse(measured):
+            profile, report = real(measured)
+            report["mean"]["after"] = 19.98  # as measured on the real camera with HDR on
+            return profile, report
+
+        for hdr, expected in ((True, True), (False, False)):
+            room = SimulatedRoom(fps=60, wall=150, distractors=True)
+            room.set_response(CAM_MATRIX, CAM_GAMMA)
+            app = Ambilight(Config(sensor_hdr=hdr, **LAYOUT), None, room, send=False)
+            app.start()
+            try:
+                with mock.patch.object(calibration, "build_profile", side_effect=worse):
+                    result = run_color_calibration(app, FakeTv(room), settle_s=0.1, wake_wait_s=0.0)
+            finally:
+                app.stop()
+                app.join(timeout=2)
+            self.assertEqual(expected, any("Sensor-HDR ist an" in w for w in result["warnings"]), (hdr, result["warnings"]))
 
 
 class PageAndStatusTest(unittest.TestCase):

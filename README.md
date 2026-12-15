@@ -164,6 +164,7 @@ AmbiCam läuft als systemd-Dienst `ambicam` unter dem Benutzer `ralf` und starte
 |---|---|
 | Programm (Git-Klon) | `/opt/ambicam` (Code im Unterordner `camera/`) |
 | Einstellungen und Kalibrierung | `/var/lib/ambicam/config.json` und `config.calibration.json` (außerhalb des Repositorys: ein Update überschreibt sie **nie**) |
+| Sicherungen der Kalibrierung | `/var/lib/ambicam/config.backups/` (je Änderung eine Datei mit Datum und Uhrzeit, die letzten 60; auf der Seite „Wiederherstellen“) |
 | Sicherungen vor jedem Update | `/var/backups/ambicam/` (die letzten 10) |
 | Dienstdatei | `/etc/systemd/system/ambicam.service` (von `install.sh` erzeugt) |
 | sudo-Regel | `/etc/sudoers.d/ambicam` |
@@ -319,6 +320,7 @@ Nicht im Repository: `camera/config.json`, `camera/config.calibration.json` (ent
 - **`install.sh` auf einem echten Pi:** Die Installation ist durchgelaufen (Dienst, Pakete, sudo-Regel).
 - **`update.sh` auf einem echten Pi:** Das Update läuft per SSH ohne Eingabe eines sudo-Passworts durch, die sudo-Regel wirkt also wie vorgesehen.
 - **Kamera-Weißabgleich nur auf dem Bildschirm** (an der echten Pi-Kamera, 2026-12-15): Bei 700 µs in 5 Messungen neutral, Rot/Grün 1,002 und Blau/Grün 1,006, Gains 2,18 und 1,50 (vorher 1,53 und 2,80). Das rohe Weiß der Kamera ist 128/127/129 statt vorher 81/166/246. Die Kamera reagiert fast linear auf ihre Gains (ein Gain 16 % höher macht das Verhältnis 17 % höher); das feste Schrittverfahren davor nahm eine Kennlinie mit Gamma 2,2 an und hätte über das Ziel hinausgeschossen. Danach neue Farbkalibrierung: mittlerer Fehler **ΔE 3,3** (vorher 10,1; Nacht 3,1, Dunkel 3,2, Haut 4,5, Pastell 5,2, Natur 6,8).
+- **Sensor-HDR der Camera Module 3** (an der echten Kamera, 2026-12-15, nur mit 1/60 s probiert): für die Farbmessung nicht geeignet. Mittlerer Fehler der Farbkalibrierung ΔE 20,0 statt 3,3, Bildrate 30 statt 44; die Tonkurve ist zusammengedrückt (Weiß 203, Grau 192 → 194) und nicht für jeden Kanal gleich (dunkles Glut-Rot 56 kam mit 199 an, Grau 64 mit 147); die Pastelltöne ließen sich nicht erkennen. Die Option bleibt, Standard ist aus; die Kalibrierung warnt bei HDR und hohem Fehler.
 - **Dienst und Python auf dem Pi:** `systemctl status ambicam` zeigt „enabled“ und „active (running)“ mit **Python 3.13**, auch nach einem Neustart des Pi (am PC getestet ist mit 3.12). Verbindungen, die ein Browser zurücksetzt, schrieben früher einen langen Traceback ins Journal; das ist jetzt still.
 - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm („TV zeigt Weiß, kurze Belichtung 1/2000 s“).
 - Lesen des TV-Zustands, Fenster über dem Bildschirmschoner (er läuft weiter), Wiederherstellung von Standby und YouTube im Vollbild.

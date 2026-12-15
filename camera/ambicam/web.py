@@ -134,6 +134,8 @@ def make_handler(app: Ambilight):
                 return self._json(200, {"created": profile.get("created"), "summary": profile.get("summary"),
                                         "patches": profile.get("patches"), "conditions": profile.get("conditions"),
                                         "check": app.profile_check, "enabled": app.cfg.color_profile_enabled})
+            if path == "/api/backups":
+                return self._json(200, {"backups": app.list_backups()})
             if path == "/api/wled-info":
                 try:
                     return self._json(200, app.wled_info())
@@ -201,6 +203,8 @@ def make_handler(app: Ambilight):
                         return self._json(200, {"colour_gains": gains, "shown": bool(app.cfg.tv_adb_host.strip()),
                                                 "balance": getattr(app, "last_balance", None)})
                     return self._json(400, {"error": "what = black | white | camera-awb"})
+                if path == "/api/backups/restore":
+                    return self._json(200, app.restore_backup(body.get("name")))
                 if path == "/api/test-sides":
                     app.test_sides(float(body.get("seconds", 5)))
                     return self._json(200, {"ok": True})

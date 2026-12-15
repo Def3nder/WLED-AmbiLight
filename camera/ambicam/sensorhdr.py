@@ -8,6 +8,9 @@ This module only does the switching, carefully:
 
 * The sub-device is found by asking each `/dev/v4l-subdev*` for its controls; none of them having `wide_dynamic_range` (another
   camera) is an answer, not an error.
+* While the camera is open the control is "grabbed" (locked): `v4l2-ctl -l` shows `flags=grabbed, modify-layout, ...`. It can only
+  be changed while no program has the camera open, which is why it is switched before the camera opens. If it is locked anyway
+  (somebody else has the camera), nothing is attempted and that is said in words.
 * Whatever goes wrong (no `v4l2-ctl`, no permission, a sensor that does not take it) is reported in words and never raises: the
   camera then simply runs in its normal mode.
 * HDR is switched off again when the camera is released, but only if we switched it on. And when HDR is NOT wanted but the sensor
@@ -78,6 +81,18 @@ class SensorHdr:
         m = re.search(rf"{CONTROL}\s*[:=]\s*(\d+)", out.stdout or "")
         return int(m.group(1)) if m else None
 
+    def is_grabbed(self) -> bool:
+        """Is the control locked right now (the camera is open in some program)? Asked every time: it changes."""
+        if not self.device:
+            return False
+        out = self._v4l2("-d", self.device, "-l")
+        if out is None or out.returncode != 0:
+            return False
+        for line in (out.stdout or "").splitlines():
+            if CONTROL in line:
+                return "grabbed" in line.split("flags=", 1)[-1] if "flags=" in line else False
+        return False
+
     def _set(self, value: int) -> bool:
         out = self._v4l2("-d", self.device, "--set-ctrl", f"{CONTROL}={value}")
         if out is None:
@@ -101,6 +116,13 @@ class SensorHdr:
             return state
         state["device"] = dev
         current = self.read()
+        if self.is_grabbed() and (current == 1) != bool(want):
+            # nothing to change at all if it is as wanted; but if it would have to change and is locked: the camera is in use
+            if want:
+                state["note"] = ("Der HDR-Regler ist gesperrt, weil die Kamera gerade in einem Programm geöffnet ist. Er lässt sich nur "
+                                 "bei geschlossener Kamera ändern; ein anderes Programm (z. B. rpicam) benutzt sie.")
+            state["active"] = current == 1
+            return state
         if want:
             if current != 1:
                 if not self._set(1):

@@ -320,7 +320,16 @@ Belichtung, festem Gain und festen Weißabgleich-Gains, ohne HDR. Der Haken **�
 ein. Warum man es probieren kann: Bei einem hellen HDR-TV muss die feste Belichtung so kurz sein, dass Weiß nicht überstrahlt, und dann fehlt
 im Dunkeln Signal. Mit HDR liefert der Sensor beides in einem Bild.
 
-Was sich dabei ändert, und was ich **nicht** weiß (nicht an deiner Kamera geprüft):
+**Ergebnis des ersten Tests an der echten Camera Module 3 (2026-12-15): für die Farbmessung nicht geeignet, besser aus lassen.** Mit
+HDR an (und 1/60 s, die Belichtung, die „Belichtung & Verstärkung optimieren“ gewählt hat) war der mittlere Fehler der Farbkalibrierung
+**ΔE 20,0 statt 3,3** ohne HDR, die Bildrate **30 statt 44** Bilder pro Sekunde. Die rohen Kamerawerte zeigen warum: Die Tonkurve ist stark
+zusammengedrückt (Grau 16 → 40, Grau 32 → 103, Grau 128 → 177, Grau 192 → 194, Weiß → 203: zwischen Grau 192 und Weiß liegen nur wenige
+Stufen, Pastelltöne sind kaum von Weiß zu unterscheiden), und sie ist **nicht für jeden Kanal gleich**: Das dunkle „Glut dunkel“ (Rot 56)
+kam mit Rot **199** an, ein Grau mit Rot 64 nur mit etwa 147. Ein Profil aus einer Kennlinie je Kanal plus Matrix kann das nicht ausgleichen. Auch
+„Belichtung & Verstärkung optimieren“ erkannte die Pastelltöne deshalb nicht. Getestet wurde nur diese eine Einstellung; HDR bei sehr kurzer
+Belichtung ist nicht probiert. Die Kalibrierung warnt jetzt bei HDR und hohem Fehler.
+
+Was sich dabei ändert, und was offen ist:
 
 - **Auflösung und Bildrate:** Im HDR-Modus bietet der Sensor nur seinen Modus mit 2304 × 1296 an, die Bildrate ist meines Wissens niedriger als die
   44 bis 60 Bilder pro Sekunde ohne HDR. Die tatsächliche Rate zeigt die Kopfzeile der Seite.
@@ -338,6 +347,11 @@ So geht AmbiCam damit um:
   AmbiCam aus, wirkt es beim nächsten Einschalten.
 - **Nie ein Fehler:** Fehlt `v4l2-ctl` (Paket `v4l-utils`, auf dem Pi `sudo apt install v4l-utils`), fehlt die Berechtigung für `/dev/v4l-subdev*`, hat die
   Kamera den Regler nicht oder übernimmt der Sensor den Wert nicht, läuft die Kamera im **normalen Modus**, und unter „Kamera“ steht in Worten, warum.
+- **Gesperrt, solange die Kamera offen ist:** Der Regler trägt auf einer laufenden Kamera die Marke `grabbed` (und `modify-layout`: das Umschalten
+  ändert das Format). So sah es auf einem Pi aus, auf dem der Dienst lief: `wide_dynamic_range ... value=0 flags=grabbed, modify-layout, has-min-max`
+  an `/dev/v4l-subdev0` (der Sensor; `subdev1` hat den Regler nicht). Deshalb lässt sich HDR **nicht von Hand mit `v4l2-ctl` testen, solange der Dienst
+  läuft**, und deshalb schaltet AmbiCam es vor dem Öffnen. Ist er trotzdem gesperrt, weil ein anderes Programm (z. B. `rpicam-hello`) die Kamera
+  benutzt, versucht AmbiCam nichts und sagt, dass die Kamera in Benutzung ist.
 - **Liegengeblieben:** Ist HDR nach einem Absturz oder durch ein anderes Programm noch an, obwohl der Haken aus ist, wird es beim Öffnen ausgeschaltet.
 - **Das Profil merkt es sich:** Mit dem Farbprofil wird gespeichert, ob HDR an war. Ändert sich das, meldet die Seite „Farbprofil passt nicht“
   (auch der Sensor in Home Assistant), denn die Kamera zeichnet dann mit einer ganz anderen Tonkurve.
@@ -348,6 +362,8 @@ Ob dein Pi es kann, zeigt:
 ```sh
 for d in /dev/v4l-subdev*; do echo "$d"; v4l2-ctl -d "$d" -l | grep -i wide_dynamic_range; done
 ```
+
+(Auf einem Pi mit laufendem Dienst steht dort `flags=grabbed`: das ist normal, siehe oben. Der Regler ist da.)
 
 ## Einmessen
 
@@ -452,6 +468,16 @@ Anhebung gleicht eine verwaschene Kamera aus, das erledigt das Profil jetzt gena
 Wer die Farben kräftiger möchte, kann sie wieder erhöhen. Mit **„Farbprofil verwenden“**
 lässt sich das Profil ausschalten, **„Farbprofil löschen“** entfernt es. Dann gilt
 wieder der einfache Weiß-/Schwarzabgleich.
+
+**Sicherungen mit Datum und Uhrzeit:** Bevor die Kalibrierung ersetzt wird (neues Farbprofil, Profil gelöscht, Ecken, Schwarz-/Weißabgleich),
+hebt AmbiCam den bisherigen Stand auf, im Ordner `config.backups/` neben den Einstellungen (auf dem Pi
+`/var/lib/ambicam/config.backups/`, Dateinamen wie `2026-12-15_22-41-07.json`). Ein ersetztes Farbprofil wird immer gesichert, kleinere Änderungen
+(zum Beispiel verschobene Ecken) nur, wenn die letzte Sicherung älter als 10 Minuten ist. Es bleiben die letzten 60. Auf der Seite listet
+der Abschnitt **„Sicherungen der Kalibrierung“** sie mit Zeitpunkt, Anlass, Fehler des Profils (ΔE) und der damaligen Kamera-Einstellung. **„Wiederherstellen“** bringt
+das Profil samt Kamera-Einstellungen von damals zurück (Belichtung, analoge Verstärkung, Sensor-HDR, bei der USB-Kamera deren Werte). Der Stand,
+der dabei ersetzt wird, wird selbst gesichert, ein Versehen lässt sich also rückgängig machen. Nicht gesichert wird, was nur Einstellungen
+sind (Regler für Helligkeit, Sättigung und so weiter): sie stehen in `config.json`. Die Belichtungs-Optimierung ändert nur die Kamera-Einstellung und hat ihren eigenen Knopf
+„Vorherige Werte wiederherstellen“.
 
 Voraussetzungen und Hinweise:
 - **Ecken zuerst:** Die Ecken werden dabei gleich mit eingemessen (Weiß/Schwarz-Bild).

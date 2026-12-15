@@ -450,6 +450,20 @@ def measure_screen(app, frames: int = 5) -> np.ndarray:
     return _inner_mean(geometry.rectify(frame, geometry.homography(app.cfg.corners)))
 
 
+HDR_ERROR_LIMIT = 8.0  # mean ΔE after the profile above which a calibration with sensor HDR gets the warning below
+
+
+def hdr_warning(sensor_hdr: bool, mean_after: float) -> str | None:
+    """With the sensor's HDR mode on, a profile that is much worse than usual is most likely the HDR's fault: its tone mapping
+    squeezes the bright tones (white and pastels end up almost alike) and lifts dark colors differently from gray, which a profile
+    of one curve per channel and a matrix cannot undo."""
+    if sensor_hdr and mean_after > HDR_ERROR_LIMIT:
+        return (f"Sensor-HDR ist an und der Fehler ist hoch (ΔE {mean_after:.1f}): die Tonkurve des Sensors lässt sich mit dem Farbprofil "
+                "nicht gut ausgleichen. Zum Vergleich einmal ohne Sensor-HDR kalibrieren (Haken unter „Kamera“ aus, danach die "
+                "Belichtung wieder auf den früheren Wert).")
+    return None
+
+
 def run_color_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0,
                           progress=lambda step: None) -> dict:
     """Show reference colors (gray ramp, primaries, pastels, skin tones …), measure them, build the profile."""
@@ -487,6 +501,9 @@ def run_color_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8
         if float(np.abs(white_again - measured[WHITE_INDEX]).max()) > 0.05 * span:
             report["warnings"].append("Die Helligkeit hat sich während der Messung geändert (Raumlicht, "
                                       "Helligkeitssensor oder dynamischer Kontrast des TV?) – Messung wiederholen")
+        warning = hdr_warning(bool(getattr(app.cfg, "sensor_hdr", False)), float(report["mean"]["after"]))
+        if warning:
+            report["warnings"].append(warning)
         saturation_before = app.cfg.saturation
         if profile is not None:
             # The default saturation boost (1.25) makes up for a washed-out camera; the profile already

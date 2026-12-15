@@ -236,14 +236,29 @@ class Config:
         cal_path = calibration_path(path)
         data = self.calibration_dict()
         text = json.dumps(data, indent=2, ensure_ascii=False)
+        old_text = None
         try:
             with open(cal_path, encoding="utf-8") as f:
-                if f.read() == text:
-                    return
+                old_text = f.read()
+            if old_text == text:
+                return
         except OSError:
             if data == Config().calibration_dict():
                 return
+        if old_text is not None:
+            self._keep_backup(path, old_text, data)
         _write_text(cal_path, text)
+
+    @staticmethod
+    def _keep_backup(path: str, old_text: str, new: dict) -> None:
+        """The calibration that is about to be replaced is kept with date and time (see backups.py). Never stops saving."""
+        from . import backups
+        try:
+            old = json.loads(old_text)
+            if isinstance(old, dict):
+                backups.make_backup(path, old, new)
+        except (OSError, ValueError) as e:
+            log.warning("Sicherung der Kalibrierung nicht möglich: %s", e)
 
 
 def calibration_path(path: str) -> str:

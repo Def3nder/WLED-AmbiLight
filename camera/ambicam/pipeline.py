@@ -14,7 +14,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from . import calibration, geometry
+from . import backups, calibration, geometry
 from .colorprofile import ColorProfile
 from .colors import ColorPipeline, blur_along_strip, blur_sigma, white_gains, zone_means
 from .config import CAMERA_KEYS, FLIP_KEYS, Config
@@ -126,6 +126,21 @@ class Ambilight(threading.Thread):
     def save(self) -> None:
         if self.cfg_path:
             self.cfg.save(self.cfg_path)
+
+    def list_backups(self) -> list[dict]:
+        return backups.list_backups(self.cfg_path) if self.cfg_path else []
+
+    def restore_backup(self, name: str) -> dict:
+        """Bring a backup of the calibration back, with the camera settings its colour profile was measured with. What is
+        replaced is backed up itself (see backups.py), so this can be undone."""
+        if not self.cfg_path:
+            raise RuntimeError("Ohne Konfigurationsdatei gibt es keine Sicherungen")
+        calibration = backups.read_backup(self.cfg_path, name)
+        changes, notes = backups.restore_changes(self.cfg, calibration)
+        changed = self.update_config(changes)
+        self.letterbox.reset()
+        return {"restored": name, "changed": sorted(changed), "notes": notes,
+                "profile": bool(calibration.get("color_profile"))}
 
     def _follow_switches(self, changed: set[str]) -> set[str]:
         """Ambilight (the output to WLED) follows AmbiCam (the camera): without a camera there is nothing to send.
