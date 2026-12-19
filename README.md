@@ -152,8 +152,9 @@ Per MQTT Discovery erscheint ein Gerät **AmbiCam** (Mosquitto-Add-on oder ein a
 | **Konfiguration** | Knöpfe „Ecken automatisch erkennen“, „Automatisch einmessen“ und „Farben automatisch kalibrieren“ |
 | **Diagnose** | Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, Kamera aktiv, Kamera verschoben, Farbprofil passt nicht, WLED erreichbar, Letzter Fehler, Knopf „LED-Seiten prüfen“ |
 
-Der Schalter **AmbiCam** und der Schalter **Ambilight** sind unabhängig: „Ambilight“ steuert nur das Senden an WLED (die Kamera läuft weiter, z. B. für die Vorschau),
-„AmbiCam“ schaltet die Kamera und die Bildauswertung ganz ab. Änderungen wirken in beide Richtungen (Weboberfläche, `config.json`, Home Assistant).
+In Home Assistant gibt es **einen** Schalter, **AmbiCam**: Er schaltet die Kamera und die Bildauswertung ganz ab. Den früheren Schalter „Ambilight“ gibt es dort nicht mehr
+(der WLED-Streifen hat immer Strom). In der Weboberfläche steht „Ambilight“ (nur das Senden an WLED) weiter neben „AmbiCam“, beide sind **unabhängig**: Das Einschalten
+des einen schaltet den anderen nicht mit. Änderungen wirken in beide Richtungen (Weboberfläche, `config.json`, Home Assistant).
 Fällt der Pi aus, zeigt Home Assistant das Gerät als „nicht verfügbar“.
 
 ## Betrieb: Dienst, Updates, Sicherungen

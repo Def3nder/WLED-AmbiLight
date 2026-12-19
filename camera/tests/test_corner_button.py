@@ -193,7 +193,7 @@ class HomeAssistantButtonTest(unittest.TestCase):
         self.app.start()
         self.bridge = HomeAssistantBridge(self.app)
         self.bridge.start()
-        self.assertTrue(self.broker.wait_for(lambda b: "ambicam/state/enabled" in b.retained), "keine Zustände angekommen")
+        self.assertTrue(self.broker.wait_for(lambda b: "ambicam/state/camera_enabled" in b.retained), "keine Zustände angekommen")
 
     def tearDown(self):
         self.tv.release.set()
@@ -260,7 +260,7 @@ class HomeAssistantFailureTest(unittest.TestCase):
         self.app.start()
         self.bridge = HomeAssistantBridge(self.app)
         self.bridge.start()
-        self.assertTrue(self.broker.wait_for(lambda b: "ambicam/state/enabled" in b.retained), "keine Zustände angekommen")
+        self.assertTrue(self.broker.wait_for(lambda b: "ambicam/state/camera_enabled" in b.retained), "keine Zustände angekommen")
 
     def tearDown(self):
         self.bridge.stop()

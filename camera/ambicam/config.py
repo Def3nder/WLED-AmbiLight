@@ -29,7 +29,8 @@ CALIBRATION_KEYS = ("corners", "black_level_rgb", "white_gains_rgb", "colour_gai
 
 @dataclass
 class Config:
-    enabled: bool = True  # "Ambilight": send the colors to the WLED strip
+    enabled: bool = True  # "Ambilight": send the colors to the WLED strip (independent of the camera switch "AmbiCam")
+    switches_decoupled: bool = True  # a settings file without this key is from before "Ambilight" and "AmbiCam" were independent (see load)
     camera_enabled: bool = True  # "AmbiCam": the camera and the picture analysis; off = the camera is switched off completely
 
     # WLED
@@ -207,10 +208,17 @@ class Config:
         """
         cfg = cls()
         legacy = False
+        tied = False
         if os.path.exists(path):
             data = _read_json(path)
             cfg.update(data)
             legacy = any(key in data for key in CALIBRATION_KEYS)
+            if "switches_decoupled" not in data:
+                # Until 2026-12-19 "Ambilight" (the output to WLED) was tied to "AmbiCam" (the camera): a stored "off" can be a leftover
+                # of that and not a decision. Now the two are independent and Home Assistant has no Ambilight switch any more, so
+                # the output starts on, once (the key is written with the next save).
+                cfg.enabled = True
+                tied = True
         cal_path = calibration_path(path)
         if os.path.exists(cal_path):
             try:
@@ -221,6 +229,8 @@ class Config:
                 os.replace(cal_path, cal_path + ".bad")
                 stored = {}
             cfg.update({k: v for k, v in stored.items() if k in CALIBRATION_KEYS})
+        if tied and not legacy:
+            cfg.save(path)
         if legacy:
             backup = path + ".bak"
             if not os.path.exists(backup):

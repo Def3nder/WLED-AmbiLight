@@ -58,9 +58,6 @@ class Ambilight(threading.Thread):
         self.dark_tone = DarkToneStabilizer()
         self._reopen_camera = False  # the camera has to be opened again (a setting that is only read when it opens changed)
         self.last_balance: dict | None = None  # how the last white balance of the camera went (see _balance_on_screen)
-        self._ambilight_was_on = False  # Ambilight was on when AmbiCam was switched off: it goes on again with it
-        if not cfg.camera_enabled and cfg.enabled:
-            cfg.enabled = False  # a stored state that makes no sense: nothing to send without a camera
         self.listeners: list[Callable[[set[str]], None]] = []
         self.mqtt = None  # set by the Home Assistant bridge
         self._halt = threading.Event()
@@ -142,37 +139,10 @@ class Ambilight(threading.Thread):
         return {"restored": name, "changed": sorted(changed), "notes": notes,
                 "profile": bool(calibration.get("color_profile"))}
 
-    def _follow_switches(self, changed: set[str]) -> set[str]:
-        """Ambilight (the output to WLED) follows AmbiCam (the camera): without a camera there is nothing to send.
-
-        * AmbiCam off: Ambilight goes off too, and comes back with AmbiCam if it was on before.
-        * Ambilight on while AmbiCam is off: AmbiCam goes on (an Ambilight that is "on" and shows nothing makes no sense).
-        * Ambilight switched off by hand: it stays off when AmbiCam goes on again.
-        Returns the keys this changed beyond `changed`.
-        """
-        cfg, extra = self.cfg, set()
-        if "camera_enabled" in changed and not cfg.camera_enabled:
-            if cfg.enabled:
-                self._ambilight_was_on = True
-                cfg.enabled = False
-                extra.add("enabled")
-        elif "camera_enabled" in changed and cfg.camera_enabled:
-            if self._ambilight_was_on and not cfg.enabled:
-                cfg.enabled = True
-                extra.add("enabled")
-            self._ambilight_was_on = False
-        elif "enabled" in changed:
-            self._ambilight_was_on = False  # the user decided; AmbiCam does not take it back
-            if cfg.enabled and not cfg.camera_enabled:
-                cfg.camera_enabled = True
-                extra.add("camera_enabled")
-        return extra
-
     def update_config(self, changes: dict) -> set[str]:
         with self.lock:
             flips_before = (self.cfg.flip_horizontal, self.cfg.flip_vertical)
             changed = self.cfg.update(changes)
-            changed |= self._follow_switches(changed)
             if changed & FLIP_KEYS and "corners" not in changed:
                 self._turn_corners_with_flip(flips_before)
                 changed.add("corners")

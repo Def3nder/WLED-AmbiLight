@@ -884,20 +884,26 @@ nicht sicher wiederherstellen. Das Aufwecken dauert die eingestellte „Wartezei
 
 ## Kamera ausschalten (Schalter „AmbiCam“)
 
-Es gibt zwei Schalter, in der Weboberfläche und in Home Assistant (dort unter „Steuerung“):
+In **Home Assistant** gibt es **einen** Schalter, **AmbiCam** (unter „Steuerung“): die **Kamera** und die Bildauswertung, aus = die Kamera ist **ganz
+abgeschaltet**. Der frühere Schalter „Ambilight“ ist dort entfallen: Der WLED-Streifen hat immer Strom, es gibt nichts einzuschalten.
+
+In der **Weboberfläche** stehen weiter beide Schalter. Sie sind **unabhängig voneinander**:
 
 | Schalter | Wirkung |
 |---|---|
-| **Ambilight** | Ansteuerung des **WLED-Streifens**: aus = es wird nichts mehr an WLED gesendet, der Streifen kehrt zu seinem eigenen Effekt zurück. Die Kamera läuft dabei weiter. |
-| **AmbiCam** | die **Kamera** und die Bildauswertung: aus = die Kamera ist **ganz abgeschaltet**. |
+| **Ambilight** (nur Weboberfläche) | Ansteuerung des **WLED-Streifens**: aus = es wird nichts mehr an WLED gesendet, der Streifen kehrt zu seinem eigenen Effekt zurück. Die Kamera läuft dabei weiter. |
+| **AmbiCam** (Weboberfläche und Home Assistant) | die **Kamera** und die Bildauswertung: aus = die Kamera ist **ganz abgeschaltet**. |
 
-**Ambilight folgt AmbiCam.** Ohne Kamera gibt es nichts zu senden, ein Ambilight, das „an“ ist und nichts zeigt, ergibt keinen Sinn:
-
-- **AmbiCam aus → Ambilight geht auch aus** (in der Weboberfläche und in Home Assistant, beide Schalter springen).
-- **AmbiCam wieder an → Ambilight geht wieder an**, **wenn es vorher an war**. War es vorher schon aus (oder hast du es von Hand ausgeschaltet),
-  bleibt es aus.
-- **Ambilight an, während AmbiCam aus ist → AmbiCam geht an**, damit der Schalter nichts Falsches anzeigt.
-- Ein gespeicherter Zustand „AmbiCam aus, Ambilight an“ (aus älteren Versionen) wird beim Start zu „beide aus“.
+- **AmbiCam aus lässt Ambilight, wie es ist.** Ohne Kamera entstehen keine Farben, dann sendet AmbiCam nach 2 Sekunden nichts mehr, und WLED fällt auf
+  seinen eigenen Effekt zurück. Beim Einschalten der Kamera geht es von selbst wieder los.
+- **Ambilight an, während AmbiCam aus ist, schaltet die Kamera nicht ein.** Früher war das so; wer das Ambilight anschaltet, ohne die Kamera zu wollen, bekommt sie
+  jetzt nicht mehr dazu.
+- **Einmalige Umstellung:** Bis zu dieser Änderung war „Ambilight“ an „AmbiCam“ gekoppelt, ein gespeichertes „aus“ kann also nur ein Überbleibsel sein. Eine
+  Einstellungsdatei ohne den Eintrag `switches_decoupled` (aus einer älteren Version) startet deshalb **einmal** mit „Ambilight an“ und merkt sich das. Danach gilt ein „aus“
+  als deine Entscheidung. Ohne diese Umstellung hätte ein Pi, auf dem Ambilight zufällig aus gespeichert war, dauerhaft nichts gesendet und sich in Home Assistant nicht mehr einschalten lassen.
+- **Der alte Eintrag verschwindet von selbst:** Beim Verbinden meldet AmbiCam den Schalter „Ambilight“ in Home Assistant ab (eine leere gespeicherte Nachricht auf den
+  alten Themen). Bleibt er trotzdem als „nicht verfügbar“ stehen, lässt er sich unter Einstellungen → Geräte → MQTT → AmbiCam von Hand löschen. Wer eine Automation hat, die
+  `ambicam/set/enabled` sendet, behält den Befehl: er wirkt weiter, es gibt nur keinen Schalter und keinen Zustand dazu mehr.
 
 Ist **AmbiCam aus**, wird die Kamera nach etwa 3 Sekunden komplett freigegeben: kein Bild, keine Bildverarbeitung, die Pi-Kamera wird
 geschlossen und die USB-Kamera losgelassen (bei den meisten Webcams geht dann auch die Leuchte aus). Das spart Strom und Wärme am Pi und macht die Kamera
@@ -948,7 +954,7 @@ AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
    Dazu Broker-Adresse, Port (1883, mit TLS meist 8883), Benutzer und Passwort eintragen
    und speichern. Oben erscheint „Home Assistant verbunden“.
 3. In Home Assistant taucht das Gerät **AmbiCam** auf, mit:
-   - unter **Steuerung**: **AmbiCam** (Kamera an/aus, siehe unten), **Ambilight** (an/aus, nur die Ansteuerung des WLED-Streifens), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
+   - unter **Steuerung**: **AmbiCam** (Kamera an/aus, siehe unten; den Schalter „Ambilight“ gibt es hier nicht mehr), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
      **Helligkeitsverteilung** (Regler −1 bis 1 in 100 Stufen, siehe „Helligkeitsverteilung oben und unten“),
      **Dunkelton-Stabilisierung** (Regler 0 bis 1 in 20 Stufen, siehe „Dunkelton-Stabilisierung“),
      **Glättungszeit**, **Weichzeichnung**, **Farbverstärkung** (Regler 0,5 bis 4 in 0,1er-Schritten),
@@ -967,12 +973,13 @@ Assistant das Gerät als „nicht verfügbar“ (Last Will). Das MQTT-Passwort z
 Weboberfläche nie an. Ein leeres Passwortfeld beim Speichern lässt es unverändert,
 „Passwort löschen“ entfernt es.
 
-Ein Automationsbeispiel für Home Assistant: Ambilight einschalten, wenn der Fernseher
+Ein Automationsbeispiel für Home Assistant: AmbiCam (die Kamera) einschalten, wenn der Fernseher
 angeht, und ausschalten, wenn er ausgeht. Die Entitätsnamen sind Beispiele; der
-TV-Name hängt davon ab, wie der Fernseher in Home Assistant eingebunden ist.
+TV-Name hängt davon ab, wie der Fernseher in Home Assistant eingebunden ist, und der Schalter
+heißt so wie das Gerät (meist `switch.ambicam`).
 
 ```yaml
-alias: Ambilight folgt dem Fernseher
+alias: AmbiCam folgt dem Fernseher
 triggers:
   - trigger: state
     entity_id: media_player.wohnzimmer_tv
@@ -980,7 +987,7 @@ actions:
   - action: >-
       switch.turn_{{ 'off' if trigger.to_state.state in ['off', 'standby', 'unavailable'] else 'on' }}
     target:
-      entity_id: switch.ambicam_ambilight
+      entity_id: switch.ambicam
 ```
 
 ## Datenschutz

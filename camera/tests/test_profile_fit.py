@@ -421,7 +421,7 @@ class HomeAssistantTest(unittest.TestCase):
         self.app = Ambilight(cfg, None, StillSource(np.zeros((10, 10, 3), np.uint8)))
         self.bridge = HomeAssistantBridge(self.app)
         self.bridge.start()
-        self.assertTrue(self.broker.wait_for(lambda b: "ambicam/state/enabled" in b.retained))
+        self.assertTrue(self.broker.wait_for(lambda b: "ambicam/state/camera_enabled" in b.retained))
 
     def tearDown(self):
         self.bridge.stop()

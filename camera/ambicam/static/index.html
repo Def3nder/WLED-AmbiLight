@@ -60,7 +60,7 @@
   <span class="chip bad" id="err" hidden></span>
   <span class="spacer"></span>
   <label class="check" title="Aus = die Kamera ist ganz abgeschaltet (kein Bild, kaum Last). Messungen schalten sie kurz selbst ein."><input type="checkbox" id="cameraEnabled"> AmbiCam (Kamera) an</label>
-  <label class="check" title="Aus = nichts wird an den WLED-Streifen gesendet. Die Kamera läuft weiter, solange AmbiCam an ist."><input type="checkbox" id="enabled"> Ambilight an</label>
+  <label class="check" title="Aus = nichts wird an den WLED-Streifen gesendet. Unabhängig vom Schalter AmbiCam: Die Kamera läuft weiter, solange AmbiCam an ist. Ohne Kamera kommen keine Farben, dann fällt WLED auf seinen eigenen Effekt zurück."><input type="checkbox" id="enabled"> Ambilight an</label>
 </header>
 <main>
   <div>
@@ -363,8 +363,8 @@ $("#upsideDown").onclick = async () => {
     say("Bild um 180° gedreht. Gespeicherte Bildschirmecken wurden mitgedreht.", "ok");
   } catch (e) { say(e.message, "err"); }
 };
-// Ambilight follows AmbiCam (and AmbiCam goes on with Ambilight): after a click both switches are read back from the server, and
-// while nothing is being changed they follow the real state (Home Assistant may switch them too)
+// The two switches are independent (Ambilight = the output to WLED, AmbiCam = the camera): after a click both are read back from the
+// server, and while nothing is being changed they follow the real state (Home Assistant may switch AmbiCam too)
 let switchBusy = 0;
 const syncSwitches = (cfg) => { if (!switchBusy) { $("#enabled").checked = cfg.enabled; $("#cameraEnabled").checked = cfg.camera_enabled; } };
 const flip = (key) => async (e) => {

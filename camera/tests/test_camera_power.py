@@ -356,7 +356,7 @@ class WebTest(CameraPowerBase):
         self.assertTrue(wait_until(lambda: not self.get(server, "/api/status")["camera_on"]))
         status = self.get(server, "/api/status")
         self.assertFalse(status["config"]["camera_enabled"])
-        self.assertFalse(status["config"]["enabled"])  # the Ambilight switch follows (see test_switch_coupling)
+        self.assertTrue(status["config"]["enabled"])  # the Ambilight switch is independent (see test_independent_switches)
         self.assertFalse(self.src.powered)
 
     def test_page_has_the_switch_and_the_chip(self):
@@ -542,33 +542,28 @@ class HomeAssistantTest(CameraPowerBase):
     def cfg_of(self, obj, comp="switch"):
         return json.loads(self.broker.retained[f"homeassistant/{comp}/ambicam/{obj}/config"])
 
-    def test_an_extra_switch_named_ambicam_next_to_the_ambilight_switch(self):
-        camera, ambilight = self.cfg_of("camera_enabled"), self.cfg_of("enabled")
+    def test_the_one_switch_named_ambicam(self):
+        camera = self.cfg_of("camera_enabled")
         self.assertIsNone(camera["name"])  # takes the device's name: shown as "AmbiCam"
         self.assertEqual("AmbiCam", camera["device"]["name"])
-        self.assertEqual("Ambilight", ambilight["name"])
         self.assertEqual("ambicam/set/camera_enabled", camera["command_topic"])
-        self.assertEqual("ambicam/set/enabled", ambilight["command_topic"])
-        self.assertNotEqual(camera["unique_id"], ambilight["unique_id"])
         self.assertNotIn("entity_category", camera)  # under "Controls"
         self.assertEqual("ON", self.broker.retained["ambicam/state/camera_enabled"])
-        self.assertEqual("ON", self.broker.retained["ambicam/state/enabled"])
+        self.assertNotIn("homeassistant/switch/ambicam/enabled/config", self.broker.retained)  # there is no Ambilight switch any more
 
     def test_the_switch_controls_the_camera_and_is_echoed(self):
         self.broker.inject("ambicam/set/camera_enabled", "OFF")
         self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/camera_enabled") == "OFF"))
         self.assertFalse(self.app.cfg.camera_enabled)
-        self.assertFalse(self.app.cfg.enabled)  # Ambilight follows AmbiCam (see test_switch_coupling)
-        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/enabled") == "OFF"))
+        self.assertTrue(self.app.cfg.enabled)  # the output switch is independent (see test_independent_switches)
         self.assertTrue(wait_until(lambda: not self.src.powered), "the camera did not go off")
         self.broker.inject("ambicam/set/camera_enabled", "ON")
         self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/camera_enabled") == "ON"))
-        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/enabled") == "ON"))  # and comes back with it
         self.assertTrue(wait_until(lambda: self.src.powered and self.app.camera_on))
 
     def test_the_ambilight_switch_leaves_the_camera_alone(self):
         self.broker.inject("ambicam/set/enabled", "OFF")
-        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/enabled") == "OFF"))
+        self.assertTrue(self.broker.wait_for(lambda b: self.app.cfg.enabled is False))
         self.assertEqual("ON", self.broker.retained["ambicam/state/camera_enabled"])
         time.sleep(pipeline.CAMERA_OFF_DELAY * 3)
         self.assertTrue(self.src.powered)

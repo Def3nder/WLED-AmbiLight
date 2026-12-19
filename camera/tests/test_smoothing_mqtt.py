@@ -202,16 +202,17 @@ class HomeAssistantTest(unittest.TestCase):
         self.assertEqual(("ha", "pw"), (conn["username"], conn["password"]))
         self.assertEqual(("ambicam/availability", "offline", True), conn["will"])
         self.assertEqual("online", self.broker.retained["ambicam/availability"])
-        switch = json.loads(self.broker.retained["homeassistant/switch/ambicam/enabled/config"])
-        self.assertEqual("ambicam_enabled", switch["unique_id"])
-        self.assertEqual("ambicam/set/enabled", switch["command_topic"])
+        switch = json.loads(self.broker.retained["homeassistant/switch/ambicam/camera_enabled/config"])
+        self.assertEqual("ambicam_camera_enabled", switch["unique_id"])
+        self.assertEqual("ambicam/set/camera_enabled", switch["command_topic"])
         self.assertEqual("AmbiCam", switch["device"]["name"])
+        self.assertNotIn("homeassistant/switch/ambicam/enabled/config", self.broker.retained)  # the Ambilight switch is gone
         select = json.loads(self.broker.retained["homeassistant/select/ambicam/smoothing_mode/config"])
         self.assertIn("Feder (wie HyperHDR)", select["options"])
         for comp, obj in [("number", "brightness"), ("button", "test_sides"), ("binary_sensor", "wled"),
                           ("sensor", "fps"), ("switch", "letterbox")]:
             self.assertIn(f"homeassistant/{comp}/ambicam/{obj}/config", self.broker.retained)
-        self.assertEqual("ON", self.broker.retained["ambicam/state/enabled"])
+        self.assertEqual("ON", self.broker.retained["ambicam/state/camera_enabled"])
         self.assertEqual("80", self.broker.retained["ambicam/state/brightness"])
 
     def test_everything_you_change_while_watching_is_under_controls(self):
@@ -219,7 +220,7 @@ class HomeAssistantTest(unittest.TestCase):
         def category(comp, obj):
             return json.loads(self.broker.retained[f"homeassistant/{comp}/ambicam/{obj}/config"]).get("entity_category")
 
-        for comp, obj in [("switch", "enabled"), ("number", "brightness"), ("select", "smoothing_mode"),
+        for comp, obj in [("switch", "camera_enabled"), ("number", "brightness"), ("select", "smoothing_mode"),
                           ("number", "smoothing_time"), ("number", "saturation"), ("number", "vibrance"), ("number", "color_gain"),
                           ("switch", "letterbox"), ("number", "brightness_balance"), ("number", "dark_tone"), ("number", "gain_knee")]:
             self.assertIsNone(category(comp, obj), f"{obj} must not be hidden under Configuration")
@@ -228,9 +229,9 @@ class HomeAssistantTest(unittest.TestCase):
         self.assertEqual("diagnostic", category("sensor", "fps"))
 
     def test_commands_change_settings_and_echo_state(self):
-        self.broker.inject("ambicam/set/enabled", "OFF")
-        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/enabled") == "OFF"))
-        self.assertFalse(self.app.cfg.enabled)
+        self.broker.inject("ambicam/set/letterbox", "OFF")
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/letterbox") == "OFF"))
+        self.assertFalse(self.app.cfg.letterbox)
         self.broker.inject("ambicam/set/brightness", "40")
         self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/brightness") == "40"))
         self.assertAlmostEqual(0.4, self.app.cfg.brightness)
@@ -257,7 +258,8 @@ class HomeAssistantTest(unittest.TestCase):
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline and sum(t.startswith("homeassistant/") for t in got) < 15:
                 time.sleep(0.05)
-            self.assertEqual(25, sum(t.startswith("homeassistant/") for t in got))  # all entities discovered
+            self.assertEqual(24, sum(t.startswith("homeassistant/") for t in got))  # all entities discovered (there is no Ambilight switch)
+            self.assertNotIn("homeassistant/switch/ambicam/enabled/config", got)  # a client that connects later never sees the old entity
             self.assertEqual("Feder (wie HyperHDR)", got.get("ambicam/state/smoothing_mode"))
             ha.publish("ambicam/set/brightness", "55")
             self.assertTrue(self.broker.wait_for(lambda b: abs(self.app.cfg.brightness - 0.55) < 1e-9))

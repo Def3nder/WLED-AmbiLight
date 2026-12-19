@@ -231,8 +231,10 @@ class HomeAssistantBridge:
         # name None: the main switch of the device, shown simply as "AmbiCam" (the entity takes the device's name)
         entity("switch", "camera_enabled", None, command_topic=cmd("camera_enabled"), state_topic=st("camera_enabled"),
                icon="mdi:camera")
-        entity("switch", "enabled", "Ambilight", command_topic=cmd("enabled"), state_topic=st("enabled"),
-               icon="mdi:television-ambient-light")
+        # The "Ambilight" switch is gone: the WLED strip always has power, so the one switch "AmbiCam" is all there is to switch.
+        # An empty retained message removes the old entity (and its state) from Home Assistant by itself.
+        self._publish(f"{prefix}/switch/{node}/enabled/config", "", retain=True, qos=1)
+        self._publish(st("enabled"), "", retain=True, qos=1)
         entity("number", "brightness", "Helligkeit", command_topic=cmd("brightness"), state_topic=st("brightness"),
                min=0, max=100, step=1, mode="slider", unit_of_measurement="%", icon="mdi:brightness-6")
         entity("number", "brightness_balance", "Helligkeitsverteilung", command_topic=cmd("brightness_balance"),
@@ -290,7 +292,6 @@ class HomeAssistantBridge:
         cfg = self.app.cfg
         states = {
             "camera_enabled": "ON" if cfg.camera_enabled else "OFF",
-            "enabled": "ON" if cfg.enabled else "OFF",
             "brightness": str(round(cfg.brightness * 100)),
             "brightness_balance": f"{cfg.brightness_balance:.2f}",
             "dark_tone": f"{cfg.dark_tone:.2f}",
