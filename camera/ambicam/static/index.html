@@ -237,6 +237,12 @@
           <label class="check"><input type="checkbox" name="mqtt_password_clear"> Passwort löschen</label>
           <label>Basis-Topic<input name="mqtt_base_topic"></label>
           <label>Discovery-Präfix<input name="mqtt_discovery_prefix"></label>
+          <label>„TV Bild aktiv“: Schwelle der Bildhelligkeit (0 bis 255)<input name="picture_threshold" type="number" step="0.5" min="0" max="255"></label>
+          <label>„TV Bild aktiv“: Nachlaufzeit in Sekunden, bevor der Sensor aus geht (0 bis 3600)<input name="picture_off_delay_s" type="number" step="10" min="0" max="3600"></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Der Sensor <b>TV Bild aktiv</b> in Home Assistant ist an, solange der Bildschirm etwas zeigt (Helligkeit des Bildes über der Schwelle, ohne den
+            Schwarzwert), und geht erst aus, wenn das Bild so lange dunkel war, wie die Nachlaufzeit angibt. Dunkle Szenen und Pausen bis dahin zählen mit.
+            Ohne Kamera (AmbiCam aus oder ein Kamerafehler) ist er sofort aus, ohne die Nachlaufzeit. <b>Jetzt:</b> <span id="pictureLive">–</span></div>
         </fieldset>
         <fieldset class="camonly"><legend>Kamera</legend>
           <label>Belichtungszeit<select name="exposure_us" id="exposure">
@@ -724,6 +730,8 @@ async function poll() {
       else { mq.textContent = "MQTT: verbinde …"; mq.className = "chip"; }
     }
     syncSwitches(status.config);
+    $("#pictureLive").textContent = status.camera_on === false ? "Kamera aus (Sensor aus)"
+      : `${status.picture_active ? "Bild aktiv" : "kein Bild"} · Bildhelligkeit ${Number(status.picture_level).toFixed(1)}`;
     $("#drift").hidden = !(status.drift && status.drift.moved);
     const pc = status.profile_check || {state: "none", messages: []}, chip = $("#profileChip");
     chip.hidden = pc.state !== "mismatch";

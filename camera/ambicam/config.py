@@ -51,6 +51,8 @@ class Config:
     inset_percent: float = 1.5
     letterbox: bool = True
     letterbox_delay_s: float = 3.0  # inertia of the film-bar detection: seconds of evidence before bars change
+    picture_threshold: float = 3.0  # "TV Bild aktiv": mean brightness of the screen (0..255, the black level taken off) above which it shows something
+    picture_off_delay_s: float = 120.0  # "TV Bild aktiv": seconds the screen has to stay dark before the sensor goes off (0..3600)
 
     # colors
     brightness: float = 0.8
@@ -191,6 +193,10 @@ class Config:
                 new = new.upper()
                 if new not in ("MJPG", "YUYV"):
                     raise ValueError("usb_format muss MJPG oder YUYV sein")
+            if key == "picture_threshold":
+                new = max(0.0, min(new, 255.0))
+            if key == "picture_off_delay_s":
+                new = max(0.0, min(new, 3600.0))
             if key == "smoothing_mode" and new not in MODES:
                 raise ValueError(f"smoothing_mode muss eins von {MODES} sein")
             if new != current:

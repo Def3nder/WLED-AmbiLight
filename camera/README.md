@@ -963,6 +963,7 @@ AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
    - unter **Konfiguration**: die Knöpfe **Ecken automatisch erkennen**, **Automatisch einmessen** und **Farben automatisch kalibrieren**.
      „Ecken automatisch erkennen“ läuft im Hintergrund (andere Regler bleiben bedienbar); ein Fehlschlag steht im Eintrag „Letzter Fehler“,
      das Ergebnis auch in der Weboberfläche. Er braucht wie der Knopf der Weboberfläche die TV-Adresse (adb)
+   - der Sensor **TV Bild aktiv** (siehe „TV Bild aktiv“ unten) und unter **Konfiguration** die Zahl **TV Bild aktiv: Nachlaufzeit**
    - **LED-Seiten prüfen** (Knopf)
    - **Diagnose:** Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, „WLED erreichbar“,
      „Kamera verschoben“ und „Letzter Fehler“
@@ -986,6 +987,39 @@ triggers:
 actions:
   - action: >-
       switch.turn_{{ 'off' if trigger.to_state.state in ['off', 'standby', 'unavailable'] else 'on' }}
+    target:
+      entity_id: switch.ambicam
+```
+
+### TV Bild aktiv (Sensor für Automationen)
+
+Der Sensor **„TV Bild aktiv“** ist **an, solange der Bildschirm etwas zeigt**, und geht erst **aus, wenn das Bild so lange dunkel war, wie die Nachlaufzeit angibt**.
+Eine dunkle Szene, eine Pause oder ein kurzes Schwarz zählen bis dahin noch als aktiv. Das Einschalten geht ohne Verzögerung.
+
+- **So wird entschieden:** AmbiCam nimmt die mittlere Helligkeit des entzerrten Bildschirms (0 bis 255), zieht den gemessenen Schwarzwert ab und
+  vergleicht mit der **Schwelle** (Standard 3). Darüber zeigt der Bildschirm etwas. Ein schwarzer oder ausgeschalteter TV liegt bei etwa 0 bis 1, auch
+  eine dunkle Filmszene bleibt meist darüber. Die Ecken müssen festgelegt sein, sonst gibt es kein Bild zu beurteilen.
+- **Einstellbar:** die **Nachlaufzeit** (Standard **120 s**, 0 bis 3600; in Home Assistant unter „Konfiguration“ als Zahl **TV Bild aktiv: Nachlaufzeit**, in der Weboberfläche
+  im Abschnitt „Home Assistant (MQTT)“) und die **Schwelle** (nur Weboberfläche). Dort steht auch eine Live-Zeile mit der aktuellen **Bildhelligkeit**,
+  an der du die Schwelle abliest: Zeigt ein schwarzer Bildschirm zum Beispiel 2,5, setzt man die Schwelle auf etwa 5.
+  Eine Nachlaufzeit von 0 schaltet mit dem ersten dunklen Bild aus.
+- **Ohne Kamera zeigt er „aus“, sofort und ohne die Nachlaufzeit:** wenn der Schalter AmbiCam aus ist, und ebenso, wenn die Kamera wegen eines Fehlers keine Bilder mehr
+  liefert (länger als 3 Sekunden kein Bild). Das ist für eine Automation das Einfachste: Ein Zustand „aus“ heißt „es gibt kein Bild“, gleich warum. „Nicht verfügbar“ wird er nur,
+  wenn AmbiCam selbst nicht erreichbar ist (Pi aus, Dienst gestoppt).
+- **Eine Änderung steht innerhalb von etwa einer Sekunde in Home Assistant** (die anderen Sensoren kommen alle 10 Sekunden).
+- **Grenze:** Ein TV, der auf „kein Signal“ mit hellem Hintergrund steht, zählt als aktiv. Der Sensor sagt, ob der Bildschirm etwas zeigt, nicht, ob der TV an ist.
+
+Ein Beispiel: die Kamera ausschalten, wenn der Bildschirm lange dunkel war (WLED kehrt dann nach 2 Sekunden zu seinem eigenen Effekt zurück).
+Wieder **ein**schalten geht über diesen Sensor nicht, denn ohne Kamera bleibt er „aus“. Dafür nimmt man den Zustand des Fernsehers (Beispiel oben):
+
+```yaml
+alias: AmbiCam aus, wenn der Bildschirm lange dunkel ist
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.ambicam_tv_bild_aktiv
+    to: "off"
+actions:
+  - action: switch.turn_off
     target:
       entity_id: switch.ambicam
 ```

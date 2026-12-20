@@ -42,6 +42,7 @@ BALANCE_MIN_GAIN, BALANCE_MAX_GAIN = 0.3, 8.0
 DRIFT_SCREEN_DARK = 30.0  # mean brightness of the rectified screen below which the TV counts as off
 CAMERA_OFF_DELAY = 3.0  # s with AmbiCam switched off before the camera is really switched off (no restart on a quick on/off)
 CAMERA_IDLE_POLL = 0.5  # s: how often the switched-off camera loop looks whether it should start again (a switch wakes it at once)
+PICTURE_STALE = 3.0  # s without a camera frame: there is no picture to judge any more ("TV Bild aktiv" goes off)
 CAMERA_START_TIMEOUT = 20.0  # s to wait for a camera that is being switched on for a measurement
 
 
@@ -56,6 +57,9 @@ class Ambilight(threading.Thread):
         self.sender = WledSender()
         self.letterbox = LetterboxDetector()
         self.dark_tone = DarkToneStabilizer()
+        self._picture_level = 0.0  # how bright the screen is in the last picture (black level taken off, 0..255)
+        self._picture_seen = float("-inf")  # when the screen last showed something (time.monotonic)
+        self._picture_frame_at = float("-inf")  # when the camera last delivered a frame (time.monotonic)
         self._reopen_camera = False  # the camera has to be opened again (a setting that is only read when it opens changed)
         self.last_balance: dict | None = None  # how the last white balance of the camera went (see _balance_on_screen)
         self.listeners: list[Callable[[set[str]], None]] = []
@@ -531,6 +535,18 @@ class Ambilight(threading.Thread):
     def camera_on(self) -> bool:
         return not self._camera_off
 
+    @property
+    def picture_active(self) -> bool:
+        """"TV Bild aktiv": the screen shows something. On at once, off only after `picture_off_delay_s` of darkness, so that a dark
+        scene or a pause does not count. Without a camera (switched off, or no frames because of an error) there is no picture:
+        off at once, without the delay, because an automation wants a plain on/off and not "unavailable"."""
+        if self._camera_off or time.monotonic() - self._picture_frame_at > PICTURE_STALE:
+            return False
+        cfg = self.cfg
+        if self._picture_level > cfg.picture_threshold:
+            return True
+        return time.monotonic() - self._picture_seen < cfg.picture_off_delay_s  # (strictly: a delay of 0 never holds on, whatever the clock's step)
+
     def _camera_wanted(self) -> bool:
         return self.cfg.camera_enabled or self._holds > 0
 
@@ -707,6 +723,7 @@ class Ambilight(threading.Thread):
     def process(self, frame: np.ndarray, now: float | None = None) -> np.ndarray | None:
         """Analyse one camera frame and hand the colors to the smoothing as new targets."""
         frame = self._oriented(frame)
+        self._picture_frame_at = time.monotonic()
         with self.lock:
             cfg, matrix, layout = self.cfg, self.matrix, self.layout
             self.frame = frame
@@ -716,6 +733,9 @@ class Ambilight(threading.Thread):
                 return None
             rect = geometry.rectify(frame, matrix)
             self.rect = rect
+            self._picture_level = max(float(rect.mean()) - float(np.mean(cfg.black_level_rgb)), 0.0)
+            if self._picture_level > cfg.picture_threshold:
+                self._picture_seen = time.monotonic() if now is None else now
             if cfg.letterbox:
                 black_bgr = np.asarray(cfg.black_level_rgb[::-1], dtype=np.int16)
                 corrected = np.clip(rect.astype(np.int16) - black_bgr, 0, 255).astype(np.uint8)
@@ -753,6 +773,7 @@ class Ambilight(threading.Thread):
                            "left": self.layout.left, "zone_of_led": self.led_to_zone.tolist()},
                 "testing": time.monotonic() < self._test_until,
                 "camera_on": not self._camera_off,
+                "picture_active": self.picture_active, "picture_level": round(self._picture_level, 1),
                 "camera_controls": self.source.supports_controls,
                 "camera": {"kind": self.source.kind, "notes": list(self.source.notes),
                            "sensor_hdr": getattr(self.source, "hdr_state", None),

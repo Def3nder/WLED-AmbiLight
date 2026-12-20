@@ -27,6 +27,7 @@ log = logging.getLogger("ambicam.mqtt")
 MODE_LABELS = {"off": "Aus", "exponential": "Exponentiell", "spring": "Feder (wie HyperHDR)", "adaptive": "Adaptiv"}
 LABEL_MODES = {v: k for k, v in MODE_LABELS.items()}
 SENSOR_INTERVAL = 10.0
+PICTURE_POLL = 1.0  # s: how often "TV Bild aktiv" is looked at; a change is published at once, not with the next round of sensors
 WLED_CHECK_EVERY = 3  # sensor rounds between WLED reachability checks
 
 
@@ -199,6 +200,8 @@ class HomeAssistantBridge:
             app.update_config({"smoothing_time_ms": float(value)})
         elif key == "letterbox":
             app.update_config({"letterbox": value.upper() == "ON"})
+        elif key == "picture_off_delay":
+            app.update_config({"picture_off_delay_s": round(float(value))})  # kept in 0..3600 by the settings
         elif key == "test_sides":
             app.test_sides()
         elif key in ("calibrate", "calibrate_colors", "calibrate_corners"):
@@ -279,6 +282,12 @@ class HomeAssistantBridge:
                state_class="measurement", entity_category="diagnostic")
         entity("sensor", "process_ms", "Verarbeitungszeit", state_topic=st("process_ms"), unit_of_measurement="ms",
                state_class="measurement", entity_category="diagnostic")
+        # "TV Bild aktiv" shows "off" without a camera (switched off, or no frames because of an error): an automation wants a plain on/off
+        entity("binary_sensor", "picture_active", "TV Bild aktiv", state_topic=st("picture_active"), payload_on="ON",
+               payload_off="OFF", icon="mdi:television-play")
+        entity("number", "picture_off_delay", "TV Bild aktiv: Nachlaufzeit", command_topic=cmd("picture_off_delay"),
+               state_topic=st("picture_off_delay"), min=0, max=3600, step=10, mode="box", unit_of_measurement="s",
+               entity_category="config", icon="mdi:timer-outline")
         entity("binary_sensor", "camera_on", "Kamera aktiv", state_topic=st("camera_on"), payload_on="ON",
                payload_off="OFF", device_class="running", entity_category="diagnostic")
         entity("binary_sensor", "wled", "WLED erreichbar", state_topic=st("wled"), payload_on="ON",
@@ -303,6 +312,7 @@ class HomeAssistantBridge:
             "color_gain": f"{cfg.color_gain:.2f}",
             "led_blur": str(int(cfg.led_blur)),
             "letterbox": "ON" if cfg.letterbox else "OFF",
+            "picture_off_delay": str(int(round(cfg.picture_off_delay_s))),
         }
         for key, value in states.items():
             self._publish(self.topic("state", key), value, retain=True)
@@ -321,6 +331,7 @@ class HomeAssistantBridge:
             "process_ms": f"{s.get('process_ms', 0.0):.1f}",
             "wled": "ON" if wled else "OFF",
             "camera_on": "ON" if self.app.camera_on else "OFF",
+            "picture_active": "ON" if self.app.picture_active else "OFF",
             "camera_moved": "ON" if self.app.drift.get("moved") else "OFF",
             "profile_mismatch": "ON" if self.app.profile_check.get("state") == "mismatch" else "OFF",
             "error": s.get("error") or self.app.sender.last_error or self.app.calibration.get("error") or "keiner",
@@ -330,7 +341,17 @@ class HomeAssistantBridge:
 
     def _sensor_loop(self) -> None:
         rounds = 0
-        while not self._halt.wait(SENSOR_INTERVAL):
+        every = max(int(round(SENSOR_INTERVAL / PICTURE_POLL)), 1)
+        ticks = 0
+        shown = None
+        while not self._halt.wait(PICTURE_POLL):
+            ticks += 1
+            if ticks % every:
+                active = self.app.picture_active
+                if active != shown and self.connected:
+                    self._publish(self.topic("state", "picture_active"), "ON" if active else "OFF")
+                    shown = active
+                continue
             if rounds % WLED_CHECK_EVERY == 0 and self.app.cfg.wled_host:
                 try:
                     self.app.wled_info()
@@ -339,6 +360,7 @@ class HomeAssistantBridge:
                     self.wled_ok = False
             rounds += 1
             self.publish_sensors()
+            shown = self.app.picture_active
 
     def _publish(self, topic: str, payload: str, retain: bool = False, qos: int = 0) -> None:
         client = self._client

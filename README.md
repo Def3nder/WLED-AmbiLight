@@ -148,8 +148,9 @@ Per MQTT Discovery erscheint ein Gerät **AmbiCam** (Mosquitto-Add-on oder ein a
 
 | Bereich | Einträge |
 |---|---|
-| **Steuerung** | **AmbiCam** (Kamera an/aus), **Ambilight** (WLED-Ansteuerung an/aus), Helligkeit, Glättung (Verfahren), Helligkeitsverteilung (−1 bis 1), Dunkelton-Stabilisierung (0 bis 1), Verstärkung ab Helligkeit (0 bis 100), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, Filmbalken erkennen |
-| **Konfiguration** | Knöpfe „Ecken automatisch erkennen“, „Automatisch einmessen“ und „Farben automatisch kalibrieren“ |
+| **Steuerung** | **AmbiCam** (Kamera an/aus; einen Schalter „Ambilight“ gibt es hier nicht mehr), Helligkeit, Glättung (Verfahren), Helligkeitsverteilung (−1 bis 1), Dunkelton-Stabilisierung (0 bis 1), Verstärkung ab Helligkeit (0 bis 100), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, Filmbalken erkennen |
+| **Konfiguration** | Knöpfe „Ecken automatisch erkennen“, „Automatisch einmessen“ und „Farben automatisch kalibrieren“, Zahl „TV Bild aktiv: Nachlaufzeit“ |
+| **Sensor** | **TV Bild aktiv** (an, solange der Bildschirm etwas zeigt; geht erst nach einer einstellbaren Nachlaufzeit aus, ohne Kamera sofort „aus“), Zahl für die Nachlaufzeit unter „Konfiguration“ |
 | **Diagnose** | Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, Kamera aktiv, Kamera verschoben, Farbprofil passt nicht, WLED erreichbar, Letzter Fehler, Knopf „LED-Seiten prüfen“ |
 
 In Home Assistant gibt es **einen** Schalter, **AmbiCam**: Er schaltet die Kamera und die Bildauswertung ganz ab. Den früheren Schalter „Ambilight“ gibt es dort nicht mehr
