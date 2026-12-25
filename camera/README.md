@@ -817,6 +817,10 @@ unten plötzlich hell werden und kurz darauf wieder dunkel. Deshalb entscheidet 
 - **Beide Seiten müssen übereinstimmen.** Balken werden nur gesetzt oder entfernt, wenn oben **und** unten (bzw.
   links **und** rechts) gleich viel dafür spricht. **Untertitel** im unteren Balken oder ein dunkler oberer Bildteil sind
   einseitig und ändern nichts. Das war die häufigste Ursache für das Springen.
+- **Nur eine Richtung.** Balken gibt es entweder oben/unten **oder** links/rechts, nie beides zugleich. Sprechen beide
+  Richtungen dafür, gewinnt immer oben/unten. Balken links/rechts sind sehr unwahrscheinlich und brauchen deshalb
+  **dreimal so lange** (mit 3 Sekunden Trägheit etwa 7,5 statt 2,5 Sekunden), bis sie gesetzt oder breiter werden.
+  Entfernt werden sie genauso schnell wie die oben und unten.
 - **Nur wirklich schwarze Balken.** Der dunkle Teil einer dunklen Szene wird nicht zum Balken.
 - **Stabil und mit Sperre.** Eine Änderung muss danach noch ein Drittel der Trägheit lang gleich bleiben, Änderungen
   von weniger als zwei Zeilen werden ignoriert, und nach einer Änderung ist die Erkennung für die Dauer der Trägheit gesperrt.

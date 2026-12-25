@@ -10,6 +10,8 @@ bottom suddenly light up, or go dark). It never decides on a single frame:
 * bars are only set when the band really is black (the dark part of a dark scene is not), and only set or removed when
   *both* opposite sides agree. Picture content on just one side (a subtitle in the
   bottom bar, a dark top of the picture) is no evidence and keeps the layout as it is;
+* bars are either at the top and bottom or at the left and right, never both. Top/bottom always wins; bars at the sides
+  are very unlikely, so new (or wider) ones need `SIDE_WEIGHT` times as long an evidence. Removing them is not slowed down;
 * a change must stay the same for a while, a change of less than two rows is ignored, and after a change the
   layout is locked for a while.
 
@@ -25,6 +27,7 @@ import cv2
 import numpy as np
 
 DEADBAND = 2  # rows/columns: smaller changes of a bar are ignored
+SIDE_WEIGHT = 3.0  # bars at the left/right need this many times the evidence (seconds) of bars at the top/bottom
 
 
 class LetterboxDetector:
@@ -41,6 +44,8 @@ class LetterboxDetector:
         self._current: tuple[int, int] = (0, 0)  # (bars top/bottom, bars left/right) in pixels
         self._pending: tuple[int, int] | None = None
         self._pending_since = 0.0
+        self._side: int | None = None  # new bars left/right that still have to prove themselves
+        self._side_since = 0.0
         self._last_change = float("-inf")
         self._last_sample = float("-inf")
         self._samples: deque[tuple[float, np.ndarray, np.ndarray]] = deque()
@@ -100,12 +105,25 @@ class LetterboxDetector:
         top, bottom = self._bars(rows, self.threshold)
         left, right = self._bars(cols, self.threshold)
         if top < 0 or left < 0:  # whole picture dark: keep what we have
-            self._pending = None
+            self._pending = self._side = None
             return self.rect(w, h)
         cv, ch = self._current
-        candidate = (self._decide(top, bottom, rows, cv), self._decide(left, right, cols, ch))
+        candidate = self._one_axis(self._decide(top, bottom, rows, cv), self._decide(left, right, cols, ch), now)
         self._consider(candidate, now)
         return self.rect(w, h)
+
+    def _one_axis(self, v: int, hz: int, now: float) -> tuple[int, int]:
+        """Bars on one axis only: top/bottom wins, and new or wider bars at the sides have to wait longer."""
+        current = self._current[1]
+        if v > 0 or hz <= current + DEADBAND:  # top/bottom, or nothing new at the sides (none, the same, smaller)
+            self._side = None
+            return (v, 0) if v > 0 else (0, hz)
+        if self._side is None or abs(hz - self._side) > DEADBAND:
+            self._side, self._side_since = hz, now
+        # Top/bottom takes half a window plus a third to confirm. The sides take SIDE_WEIGHT times that in total;
+        # the half window and the third are spent in update() and _consider() anyway, the rest is waited for here.
+        extra = (SIDE_WEIGHT - 1.0) * (1 / 2 + 1 / 3) * self.delay_s
+        return (0, hz) if now - self._side_since >= extra else (0, current)
 
     @staticmethod
     def _same(a: tuple[int, int], b: tuple[int, int]) -> bool:

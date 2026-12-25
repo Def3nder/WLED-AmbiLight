@@ -151,7 +151,7 @@ class SetAndRemoveTest(unittest.TestCase):
     def test_pillarbox_is_found_too(self):
         scene = Scene()
         det = LetterboxDetector()
-        rects, _ = feed(det, [scene.pillarbox() for _ in range(8 * FPS)])
+        rects, _ = feed(det, [scene.pillarbox() for _ in range(12 * FPS)])
         x0, y0, x1, y1 = rects[-1]
         self.assertEqual((0, H), (y0, y1))
         self.assertAlmostEqual(24, x0, delta=2)
@@ -169,6 +169,65 @@ class SetAndRemoveTest(unittest.TestCase):
         feed(det, [scene.film(bar=6) for _ in range(8 * FPS)])
         rects, _ = feed(det, [scene.film(bar=14) for _ in range(10 * FPS)], 8.0)
         self.assertAlmostEqual(14, rects[-1][1], delta=2)
+
+
+class OneAxisTest(unittest.TestCase):
+    """Bars are at the top/bottom or at the sides, never both; the sides are unlikely and need three times the evidence."""
+
+    @staticmethod
+    def first_change(rects):
+        return next(i for i, r in enumerate(rects) if r != rects[0]) / FPS
+
+    def assert_never_both(self, rects):
+        for x0, y0, _, _ in rects:
+            self.assertFalse(x0 and y0, (x0, y0))
+
+    def test_side_bars_take_three_times_as_long(self):
+        scene = Scene()
+        film, _ = feed(LetterboxDetector(), [scene.film() for _ in range(12 * FPS)])
+        sides, _ = feed(LetterboxDetector(), [scene.pillarbox() for _ in range(12 * FPS)])
+        self.assertAlmostEqual(3.0, self.first_change(sides) / self.first_change(film), delta=0.2)
+
+    def test_black_on_all_four_sides_gives_only_top_and_bottom(self):
+        scene = Scene()
+        rects, _ = feed(LetterboxDetector(), [scene.picture(rows=(BAR, H - BAR), cols=(24, W - 24)) for _ in range(20 * FPS)])
+        self.assert_never_both(rects)
+        self.assertEqual((0, W), (rects[-1][0], rects[-1][2]))
+        self.assertAlmostEqual(BAR, rects[-1][1], delta=2)
+
+    def test_short_side_bars_are_ignored(self):
+        scene = Scene()
+        frames = [scene.pillarbox() for _ in range(5 * FPS)] + [scene.full() for _ in range(5 * FPS)]
+        rects, _ = feed(LetterboxDetector(), frames)
+        self.assertEqual({FULL}, set(rects))
+
+    def test_side_bars_are_removed_as_fast_as_the_others(self):
+        scene = Scene()
+        det = LetterboxDetector()
+        rects, t = feed(det, [scene.pillarbox() for _ in range(12 * FPS)])
+        self.assertGreater(rects[-1][0], 0)
+        rects, _ = feed(det, [scene.full() for _ in range(6 * FPS)], t)
+        self.assertEqual(FULL, rects[-1])
+        self.assertLess(self.first_change(rects), 3.5)
+
+    def test_from_film_to_side_bars_first_drops_the_old_bars(self):
+        scene = Scene()
+        det, _, t = established(scene)
+        rects, _ = feed(det, [scene.pillarbox() for _ in range(15 * FPS)], t)
+        self.assert_never_both(rects)
+        self.assertLess(self.first_change(rects), 3.5)  # the top/bottom bars do not wait for the sides
+        self.assertIn(FULL, rects)
+        self.assertAlmostEqual(24, rects[-1][0], delta=2)
+
+    def test_top_and_bottom_replace_side_bars_at_normal_speed(self):
+        scene = Scene()
+        det = LetterboxDetector()
+        _, t = feed(det, [scene.pillarbox() for _ in range(12 * FPS)])
+        rects, _ = feed(det, [scene.film() for _ in range(6 * FPS)], t)
+        self.assert_never_both(rects)
+        self.assertLess(self.first_change(rects), 3.5)
+        self.assertEqual(0, rects[-1][0])
+        self.assertAlmostEqual(BAR, rects[-1][1], delta=2)
 
 
 class StabilityTest(unittest.TestCase):
