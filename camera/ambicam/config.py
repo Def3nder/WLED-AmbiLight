@@ -64,6 +64,8 @@ class Config:
     exposure_compensation: bool = False  # even out a different exposure since the profile (approximation)
     profile_exposure_us: int = 0  # exposure the profile was measured at, when it does not know (0 = unknown)
     color_gain: float = 1.0  # plain multiplier on the colors (software, not the camera); 1 = unchanged
+    color_temperature: float = 0.0  # live slider "Farbtemperatur": -1 = blue … +1 = yellow (the colors keep their brightness)
+    color_tint: float = 0.0  # live slider "Farbton": -1 = red … +1 = green
     vibrance: float = 1.0  # like saturation, but pale colors gain more than vivid ones; 1 = off
     led_blur: int = 0  # soften along the strip: level 0..20 (0 = off), logarithmic, see colors.blur_sigma
     black_threshold: float = 12.0
@@ -193,6 +195,8 @@ class Config:
                 new = new.upper()
                 if new not in ("MJPG", "YUYV"):
                     raise ValueError("usb_format muss MJPG oder YUYV sein")
+            if key in ("color_temperature", "color_tint"):
+                new = max(-1.0, min(new, 1.0))
             if key == "picture_threshold":
                 new = max(0.0, min(new, 255.0))
             if key == "picture_off_delay_s":

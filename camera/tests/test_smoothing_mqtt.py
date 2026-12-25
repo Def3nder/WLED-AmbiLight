@@ -258,7 +258,7 @@ class HomeAssistantTest(unittest.TestCase):
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline and sum(t.startswith("homeassistant/") for t in got) < 15:
                 time.sleep(0.05)
-            self.assertEqual(26, sum(t.startswith("homeassistant/") for t in got))  # all entities discovered (no Ambilight switch, plus "TV Bild aktiv" and its delay)
+            self.assertEqual(28, sum(t.startswith("homeassistant/") for t in got))  # all entities discovered (no Ambilight switch; plus "TV Bild aktiv", its delay, "Farbtemperatur" and "Farbton")
             self.assertNotIn("homeassistant/switch/ambicam/enabled/config", got)  # a client that connects later never sees the old entity
             self.assertEqual("Feder (wie HyperHDR)", got.get("ambicam/state/smoothing_mode"))
             ha.publish("ambicam/set/brightness", "55")

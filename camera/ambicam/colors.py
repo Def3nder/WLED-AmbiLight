@@ -26,6 +26,22 @@ def zone_means(img_bgr: np.ndarray, zones: np.ndarray) -> np.ndarray:
     return (sums / area[:, None])[:, ::-1]
 
 
+def mood_gains(temperature: float, tint: float) -> np.ndarray:
+    """Channel gains for the two live sliders "Farbtemperatur" (-1 = blue … +1 = yellow) and "Farbton" (-1 = red … +1 = green).
+
+    Both are opposite pairs of channels with the logarithm of the gains summing to zero (yellow = red and green up, blue down;
+    green = green up, red down), so neither axis makes the picture brighter or darker as a whole. The luminance of a gray is
+    kept exactly: the gains are divided by what they do to a neutral gray's luma. (1, 1, 1) for 0 / 0.
+    """
+    t = max(MOOD_MIN, min(float(temperature), MOOD_MAX))
+    s = max(MOOD_MIN, min(float(tint), MOOD_MAX))
+    if t == 0.0 and s == 0.0:
+        return np.ones(3)
+    log = t * TEMPERATURE_STRENGTH * np.array([0.5, 0.5, -1.0]) + s * TINT_STRENGTH * np.array([-1.0, 1.0, 0.0])
+    gains = np.exp(log)
+    return gains / float(gains @ LUMA)
+
+
 class ColorPipeline:
     """Turns raw camera zone colors into target LED colors (smoothing: see smoothing.py).
 
@@ -41,6 +57,8 @@ class ColorPipeline:
        hardly at all. Above 1 pastels gain color without the strong colors turning garish; below 1
        the pale colors fade first and strong ones stay. (It looks only at how vivid a color is, not at its hue:
        medium-vivid colors such as skin tones are changed too, just less than pastels.)
+    3b. the two live sliders "Farbtemperatur" (blue–yellow) and "Farbton" (red–green): channel gains that keep the brightness
+       (see mood_gains). After saturation and vibrance, so that they tint even a color that was made gray,
     4. zones below the black threshold go dark.
 
     Around the profile:
@@ -66,6 +84,8 @@ class ColorPipeline:
         input_scale: float = 1.0,
         profile_black=None,
         subtract_black: bool = False,
+        temperature: float = 0.0,
+        tint: float = 0.0,
     ) -> None:
         self.black = np.asarray(black_rgb, dtype=np.float64)
         self.gains = np.asarray(gains_rgb, dtype=np.float64)
@@ -76,6 +96,8 @@ class ColorPipeline:
         self.gain = float(gain)
         self.gain_knee = max(float(gain_knee), 0.0)
         self.input_scale = float(input_scale)
+        self.temperature, self.tint = float(temperature), float(tint)
+        self.mood = mood_gains(self.temperature, self.tint)  # (1, 1, 1) = off
         self.black_excess = np.zeros(3)  # the black of the screen beyond what the profile knows, in camera values
         if profile is not None and subtract_black:
             known = np.zeros(3) if profile_black is None else np.asarray(profile_black, dtype=np.float64)
@@ -118,11 +140,16 @@ class ColorPipeline:
             factor = 1.0 + (self.vibrance - 1.0) * (1.0 - vividness) * (1.0 if ramp is None else ramp)
             luma = x @ LUMA
             x = np.clip(luma[:, None] + (x - luma[:, None]) * factor[:, None], 0.0, 255.0)
+        if len(x) and (self.temperature != 0.0 or self.tint != 0.0):
+            x = np.clip(x * self.mood, 0.0, 255.0)
         if len(x):
             x[x.max(axis=1) < self.black_threshold] = 0.0
         return x
 
 
+MOOD_MIN, MOOD_MAX, MOOD_STEP = -1.0, 1.0, 0.02  # "Farbtemperatur" and "Farbton" in Home Assistant: -1 … 1 in 100 steps
+TEMPERATURE_STRENGTH = 0.4  # at +1/-1 the blue channel is about 0.55 times / 1.8 times the red one before the brightness is kept
+TINT_STRENGTH = 0.3         # at +1/-1 green is about 1.8 times red / red 1.8 times green
 SATURATION_MIN, SATURATION_MAX = 0.5, 2.5  # the range of the slider in Home Assistant (steps of 0.1)
 VIBRANCE_MIN, VIBRANCE_MAX = 0.5, 2.5      # the same for vibrance
 GAIN_MIN, GAIN_MAX = 0.5, 4.0              # color gain (steps of 0.1)

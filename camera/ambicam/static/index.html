@@ -186,6 +186,11 @@
             Weiß und helle Farben sind ohnehin schon am Maximum. Gewinnen tun vor allem mittlere und dunkle Farben.
             Die Reihenfolge ist: Farbprofil, Farbverstärkung, Sättigung, Vibrance.</div>
           <label>Vibrance (1 = aus, 0,5 bis 2,5)<input name="vibrance" type="number" step="0.1" min="0.5" max="2.5"></label>
+          <label>Farbtemperatur (−1 = blau, 0 = unverändert, +1 = gelb)<input name="color_temperature" type="number" step="0.02" min="-1" max="1"></label>
+          <label>Farbton (−1 = rot, 0 = unverändert, +1 = grün)<input name="color_tint" type="number" step="0.02" min="-1" max="1"></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Die beiden Regler verschieben nur die Farbstimmung der LEDs und lassen die Helligkeit gleich. In Home Assistant stehen sie
+            unter „Steuerung“, dort wirken sie sofort, während du schaust.</div>
           <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
             Wie die Sättigung, aber gewichtet: <b>blasse</b> Farben (Pastelltöne) werden stark verstärkt, schon kräftige Farben
             kaum, reine Farben gar nicht. Über 1 bekommen Pastelle mehr Farbe, ohne dass alles grell wird; unter 1 verblassen zuerst die blassen

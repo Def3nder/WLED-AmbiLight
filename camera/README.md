@@ -827,10 +827,28 @@ verstellen die Kamera nicht (Belichtung und Verstärkung der Kamera stehen unter
   Anfang eignen sich **40 bis 60**. Das ist die Antwort auf „es muss kräftig sein, weil das Licht erst über die Wand wirkt“, ohne
   dass der Rauschboden mitverstärkt wird. In Home Assistant steht der Regler unter „Steuerung“.
 
-Die Reihenfolge ist: Farbprofil (falls vorhanden), Farbverstärkung, Sättigung, Vibrance. Danach folgen
-die Weichzeichnung und die zeitliche Glättung. In Home Assistant stehen alle drei Regler unter „Steuerung“.
+Die Reihenfolge ist: Farbprofil (falls vorhanden), Farbverstärkung, Sättigung, Vibrance, **Farbtemperatur und Farbton**. Danach folgen
+die Weichzeichnung und die zeitliche Glättung. In Home Assistant stehen alle diese Regler unter „Steuerung“.
 Vibrance schaut nur darauf, **wie kräftig** eine Farbe ist, nicht auf den Farbton: Mittelkräftige Töne
 wie Haut ändern sich also auch, nur weniger als Pastelle. Wirkt Haut zu rot, die Vibrance senken oder die Sättigung reduzieren.
+
+### Farbtemperatur und Farbton (live in Home Assistant)
+
+Zwei Regler zum **Verstellen der Farbstimmung, während du schaust**. Sie stehen in Home Assistant unter **„Steuerung“** und wirken sofort, ohne
+Speichern oder Neustart (jeder Schritt wird gleich in die laufende Farbkette übernommen):
+
+| Regler | Bereich | Wirkung |
+|---|---|---|
+| **Farbtemperatur** (blau–gelb) | −1 bis +1 in 100 Stufen (0,02) | −1 = bläulich (kühl), 0 = unverändert, +1 = gelblich (warm) |
+| **Farbton** (rot–grün) | −1 bis +1 in 100 Stufen (0,02) | −1 = rötlich, 0 = unverändert, +1 = grünlich |
+
+- **Die Helligkeit bleibt:** Beide Regler verschieben nur die Farbe. Die Verstärkungen der Farbkanäle sind so gewählt, dass ein Grau gleich hell bleibt (exakt, solange kein Kanal an
+  255 stößt). Bei den Enden ist ein Kanal etwa das 1,8-Fache des anderen: Gelb hebt Rot und Grün und senkt Blau, Blau macht das Umgekehrte, Grün hebt Grün und senkt Rot, Rot macht das Umgekehrte.
+- **Sie wirken ganz am Ende der Farbkette**, nach Farbprofil, Farbverstärkung, Sättigung und Vibrance, also auch auf Farben, die vorher grau gemacht wurden. Bei 0 und 0 ändert sich nichts, auch kein Rundungsfehler.
+- **Sehr helle Farben:** Ein Kanal, der durch den Regler über 255 käme, wird auf 255 begrenzt (Weiß wird damit zum warmen oder kühlen Weiß, ohne dunkler zu werden).
+- **Gespeichert** werden sie wie alle Einstellungen (`color_temperature` und `color_tint` in `config.json`), in der Weboberfläche stehen sie im Abschnitt der Farben als zwei Zahlenfelder. Das **Farbprofil bleibt unberührt**:
+  Es sagt, wie die Kamera den TV sieht, die Regler sind dein Geschmack für die Wandfarbe. Eine neue Kalibrierung ändert sie nicht.
+- **Nicht ausprobiert** habe ich, wie die Stärke an deiner Wand aussieht. Die Stärke (Faktor 1,8 an den Enden) ist ein Schätzwert, den ich nach deinen Eindrücken verändern kann.
 
 ## Der TV bleibt, wie er war (Eckenerkennung)
 

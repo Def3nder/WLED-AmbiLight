@@ -110,7 +110,8 @@ class Ambilight(threading.Thread):
         self.colors = ColorPipeline(c.black_level_rgb, c.white_gains_rgb, c.saturation, c.black_threshold, profile,
                                     c.vibrance, c.color_gain, gain_knee=c.gain_knee, input_scale=scale,
                                     profile_black=profile_black(c.color_profile) if c.color_profile else None,
-                                    subtract_black=c.profile_black_subtract)
+                                    subtract_black=c.profile_black_subtract,
+                                    temperature=c.color_temperature, tint=c.color_tint)
         previous = None if self.smoother is None else self.smoother.current
         self.smoother = Smoother(c.smoothing_mode, c.smoothing_time_ms, c.smoothing_prefilter,
                                  c.spring_stiffness, c.spring_damping, c.scene_cut).seed(previous)
