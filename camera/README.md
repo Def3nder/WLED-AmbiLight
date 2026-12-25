@@ -617,6 +617,8 @@ gleichmäßig sein (ein Wandbild im Dunkeln misst genauer), die Helligkeit in WL
 - **Ergebnis:** Der Bericht zeigt die Farbabweichung der Prüffarben **vorher und nachher** (ΔE ohne Helligkeit, unter 3 kaum sichtbar), das Gamma, wie das Weiß des Streifens aussah (Rot/Grün/Blau in Prozent der stärksten Farbe)
   und eine Tabelle der Prüffarben (gewünscht, ohne Korrektur, mit Korrektur). Farben, die **kräftiger sind als die drei LED-Farben** (reines Rot, Grün, Blau, oft Gelb), kann der Streifen nicht zeigen, ohne dass eine LED „negativ“
   leuchtet: Sie werden so nah wie möglich angenähert und zählen nicht in die Bewertung.
+- **Dunkle und mittlere Töne bleiben hell:** Die Korrektur stellt den Farbton richtig, senkt Grautöne aber nicht ab: Der stärkste LED-Kanal bekommt für Grau 64 weiterhin 64. Ohne diese Anhebung bekäme ein Streifen
+  mit flacher Kennlinie (Gamma unter 2,2) nur 23 und wäre in dunklen Szenen fast aus. Sie wirkt auch mit einer schon gespeicherten Korrektur, ohne neue Messung.
 - **Wo sie wirkt:** ganz am Ende der Kette, vor der Helligkeit: Farbprofil, Farbverstärkung, Sättigung, Vibrance, Farbtemperatur und Farbton, Weichzeichnung, Glättung, **LED-Korrektur**, Helligkeit. Die Live-Regler
   (Farbtemperatur und Farbton) verschieben also die Farbe, die gewünscht wird, und die Korrektur sorgt dafür, dass der Streifen sie auch so zeigt.
 - **Vergleichen:** In Home Assistant gibt es unter „Steuerung“ den Schalter **LED-Korrektur** (an/aus, wirkt sofort), in der Weboberfläche den Haken „LED-Korrektur verwenden“. **„LED-Korrektur löschen“** entfernt sie.

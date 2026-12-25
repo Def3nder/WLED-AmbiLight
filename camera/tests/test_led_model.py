@@ -111,6 +111,31 @@ class CorrectionTest(unittest.TestCase):
         self.assertAlmostEqual(self.corr.scale, LedCorrection.from_dict(d).scale)
 
 
+class LiftTest(unittest.TestCase):
+    """A strip with a flat curve (gamma 1.26, a real one) must not go nearly dark in dark and medium tones."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.model = LedModel(1.26, TRUE.matrix, np.zeros(3))
+        cls.corr = correction_from_model(cls.model)
+
+    def test_grays_are_sent_as_bright_as_without_the_correction(self):
+        for level in (0, 8, 16, 32, 64, 128, 192, 255):
+            sent = self.corr.apply(np.array([[level] * 3], dtype=float))
+            self.assertAlmostEqual(level, float(sent.max()), delta=0.5)
+
+    def test_the_lift_does_not_change_the_hue_on_the_wall(self):
+        wanted = np.array([[32, 32, 32], [64, 64, 64], [90, 64, 50], [50, 64, 80]], dtype=float)
+        shown = self.model.appearance(self.corr.apply(wanted))
+        self.assertLess(float(chroma_error(shown, self.corr.target(wanted), self.corr.scale).max()), 0.5)
+
+    def test_full_level_is_not_changed_and_a_steep_strip_is_not_made_darker(self):
+        full = np.array([[255, 255, 255], [255, 0, 0], [20, 120, 255]], dtype=float)
+        np.testing.assert_allclose(self.corr.lift(full), 1.0)
+        steep = correction_from_model(LedModel(2.6, TRUE.matrix, np.zeros(3)))
+        np.testing.assert_allclose(steep.lift(CMD), 1.0)
+
+
 class ValidationTest(unittest.TestCase):
     def good(self):
         return dict(gamma=2.5, matrix=TRUE.matrix.tolist(), offset=[0, 0, 0])

@@ -19,6 +19,13 @@ Correction (what to send for a colour `d` that should be shown, 0..255 as the TV
     x = M⁻¹ @ (want - b), clipped to 0..1     colours outside what the three LED colours reach are clipped
     command = 255 * x ** (1 / gamma)
 
+    lift = max(1, (m / 255) ** gamma / (m / 255) ** 2.2)     with m = the largest channel of d; `want` is multiplied by it
+
+Without the lift a strip with a flatter curve than the TV's (gamma below 2.2) would get far smaller values than without the correction
+(gray 64 → 23): right in theory, but the ambient light then nearly disappears in dark scenes. With it a gray of level m is sent with
+its strongest channel at m, as without the correction. It is one factor for all three channels in linear light, so the colour on the
+wall stays the corrected one; only the brightness changes. Full level (m = 255) is not changed, and nothing is ever made darker.
+
 `scale` is chosen so that white (255, 255, 255) comes out neutral with the strongest LED channel at its maximum: a strip whose white
 is bluish gives up some brightness in the blue (and green) to get a white that is white.
 """
@@ -134,9 +141,15 @@ class LedCorrection:
             raise LedFitError("Ein neutrales Weiß ist mit diesen LEDs nicht möglich (eine LED-Farbe müsste negativ leuchten)")
         return float(np.min((1.0 + c) / w))
 
+    def lift(self, desired) -> np.ndarray:
+        """Brightness factor (linear light, >= 1) per colour that keeps dark and medium tones as bright as without the correction."""
+        d = np.atleast_2d(np.asarray(desired, dtype=np.float64))
+        level = np.clip(d.max(axis=1), 1e-3, 255.0) / 255.0  # (not 0: black stays black anyway, its light is 0)
+        return np.maximum(level ** (self.gamma - TV_GAMMA), 1.0)
+
     def drive(self, desired) -> np.ndarray:
         """Linear LED drive x in 0..1 for desired TV colours (n, 3) in 0..255."""
-        want = self.scale * lin(np.atleast_2d(desired))
+        want = self.scale * lin(np.atleast_2d(desired)) * self.lift(desired)[:, None]
         return np.clip((want - self.offset) @ self.inverse.T, 0.0, 1.0)
 
     def reachable(self, desired, tolerance: float = 0.02) -> np.ndarray:
@@ -151,7 +164,8 @@ class LedCorrection:
         return 255.0 * self.drive(desired) ** (1.0 / self.gamma)
 
     def target(self, desired) -> np.ndarray:
-        """The linear light the wall should show for the desired colours."""
+        """The linear light the wall should show for the desired colours (without the `lift`: it is the yardstick for the hue, and
+        chroma_error takes the brightness out)."""
         return self.scale * lin(np.atleast_2d(desired))
 
     def to_dict(self) -> dict:
