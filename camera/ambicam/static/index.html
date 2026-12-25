@@ -188,9 +188,11 @@
           <label>Vibrance (1 = aus, 0,5 bis 2,5)<input name="vibrance" type="number" step="0.1" min="0.5" max="2.5"></label>
           <label>Farbtemperatur (−1 = blau, 0 = unverändert, +1 = gelb)<input name="color_temperature" type="number" step="0.02" min="-1" max="1"></label>
           <label>Farbton (−1 = rot, 0 = unverändert, +1 = grün)<input name="color_tint" type="number" step="0.02" min="-1" max="1"></label>
+          <label>Bereich der beiden Regler (1 = schwach, 3 = Standard, bis 8; an den Enden ist ein Farbkanal 1,8<sup>Bereich</sup>-mal so stark wie der andere)<input name="color_mood_range" type="number" step="0.5" min="0.5" max="8"></label>
           <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
-            Die beiden Regler verschieben nur die Farbstimmung der LEDs und lassen die Helligkeit gleich. In Home Assistant stehen sie
-            unter „Steuerung“, dort wirken sie sofort, während du schaust.</div>
+            Die beiden Regler verschieben nur die Farbstimmung der LEDs, möglichst ohne die Helligkeit zu ändern. In Home Assistant stehen sie
+            unter „Steuerung“, dort wirken sie sofort, während du schaust. Der Bereich legt fest, wie weit die Enden gehen: 1 = Verhältnis 1,8 : 1,
+            3 = 6 : 1, 5 = 20 : 1 (fast eine einzige Farbe). Bei großem Bereich werden helle Farben am kühlen Ende dunkler, weil Blau wenig zur Helligkeit beiträgt.</div>
           <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
             Wie die Sättigung, aber gewichtet: <b>blasse</b> Farben (Pastelltöne) werden stark verstärkt, schon kräftige Farben
             kaum, reine Farben gar nicht. Über 1 bekommen Pastelle mehr Farbe, ohne dass alles grell wird; unter 1 verblassen zuerst die blassen

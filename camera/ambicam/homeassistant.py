@@ -15,7 +15,7 @@ import threading
 import time
 
 from . import __version__
-from .colors import BLUR_LEVELS, GAIN_MAX, GAIN_MIN, MOOD_MAX, MOOD_MIN, MOOD_STEP, SATURATION_MAX, SATURATION_MIN, VIBRANCE_MAX, VIBRANCE_MIN
+from .colors import BLUR_LEVELS, GAIN_MAX, GAIN_MIN, MOOD_MAX, MOOD_MIN, MOOD_RANGE_MAX, MOOD_RANGE_MIN, MOOD_STEP, SATURATION_MAX, SATURATION_MIN, VIBRANCE_MAX, VIBRANCE_MIN
 from .config import MQTT_KEYS
 from .darktone import DARK_TONE_MAX, DARK_TONE_MIN, DARK_TONE_STEP
 
@@ -193,6 +193,8 @@ class HomeAssistantBridge:
         elif key in ("color_temperature", "color_tint"):
             steps = round(float(value) / MOOD_STEP)  # whole steps only (-1 … 1 in 100 steps)
             app.update_config({key: round(max(MOOD_MIN, min(steps * MOOD_STEP, MOOD_MAX)), 2)})
+        elif key == "color_mood_range":
+            app.update_config({"color_mood_range": round(max(MOOD_RANGE_MIN, min(float(value), MOOD_RANGE_MAX)) * 2) / 2})
         elif key == "vibrance":
             app.update_config({"vibrance": round(max(VIBRANCE_MIN, min(float(value), VIBRANCE_MAX)), 2)})
         elif key == "led_blur":
@@ -266,6 +268,9 @@ class HomeAssistantBridge:
                icon="mdi:sun-thermometer-outline")
         entity("number", "color_tint", "Farbton", command_topic=cmd("color_tint"), state_topic=st("color_tint"),
                min=MOOD_MIN, max=MOOD_MAX, step=MOOD_STEP, mode="slider", icon="mdi:palette")
+        entity("number", "color_mood_range", "Farbtemperatur und Farbton: Bereich", command_topic=cmd("color_mood_range"),
+               state_topic=st("color_mood_range"), min=MOOD_RANGE_MIN, max=MOOD_RANGE_MAX, step=0.5, mode="box",
+               entity_category="config", icon="mdi:arrow-expand-horizontal")
         entity("number", "vibrance", "Vibrance", command_topic=cmd("vibrance"), state_topic=st("vibrance"),
                min=VIBRANCE_MIN, max=VIBRANCE_MAX, step=0.1, mode="slider", icon="mdi:palette-swatch-variant")
         entity("number", "led_blur", "Weichzeichnung", command_topic=cmd("led_blur"), state_topic=st("led_blur"),
@@ -319,6 +324,7 @@ class HomeAssistantBridge:
             "vibrance": f"{cfg.vibrance:.2f}",
             "color_temperature": f"{cfg.color_temperature:.2f}",
             "color_tint": f"{cfg.color_tint:.2f}",
+            "color_mood_range": f"{cfg.color_mood_range:.1f}",
             "color_gain": f"{cfg.color_gain:.2f}",
             "led_blur": str(int(cfg.led_blur)),
             "letterbox": "ON" if cfg.letterbox else "OFF",

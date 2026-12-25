@@ -11,7 +11,8 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ambicam.colors import LUMA, MOOD_MAX, MOOD_MIN, MOOD_STEP, ColorPipeline, mood_gains  # noqa: E402
+from ambicam.colors import (LUMA, MOOD_MAX, MOOD_MIN, MOOD_RANGE_MAX, MOOD_RANGE_MIN, MOOD_STEP, ColorPipeline,  # noqa: E402
+                            mood_gains)
 from ambicam.config import Config  # noqa: E402
 from ambicam.pipeline import Ambilight  # noqa: E402
 from ambicam.sources import StillSource  # noqa: E402
@@ -69,6 +70,32 @@ class GainsTest(unittest.TestCase):
         self.assertAlmostEqual(1.82, mood_gains(0, 1)[1] / mood_gains(0, 1)[0], delta=0.05)  # green against red
         self.assertAlmostEqual(1.82, mood_gains(0, -1)[0] / mood_gains(0, -1)[1], delta=0.05)  # red against green
 
+    def test_the_range_multiplies_the_logarithm_of_the_ratios(self):
+        for r in (1.0, 3.0, 5.0):
+            want = 1.82 ** r
+            self.assertAlmostEqual(want, mood_gains(1, 0, r)[0] / mood_gains(1, 0, r)[2], delta=0.03 * want)
+            self.assertAlmostEqual(want, mood_gains(-1, 0, r)[2] / mood_gains(-1, 0, r)[0], delta=0.03 * want)
+            self.assertAlmostEqual(want, mood_gains(0, 1, r)[1] / mood_gains(0, 1, r)[0], delta=0.03 * want)
+            self.assertAlmostEqual(want, mood_gains(0, -1, r)[0] / mood_gains(0, -1, r)[1], delta=0.03 * want)
+        np.testing.assert_array_equal(mood_gains(0.4, -0.2), mood_gains(0.4, -0.2, 1.0))  # without a range: 1
+
+    def test_a_range_outside_its_limits_counts_as_the_limit_and_keeps_the_brightness(self):
+        np.testing.assert_allclose(mood_gains(1, -1, 100), mood_gains(1, -1, MOOD_RANGE_MAX))
+        np.testing.assert_allclose(mood_gains(1, -1, 0), mood_gains(1, -1, MOOD_RANGE_MIN))
+        for r in (0.5, 3, 8):
+            self.assertAlmostEqual(1.0, float(mood_gains(0.7, -0.4, r) @ LUMA), places=9)
+
+    def test_the_four_ends_are_clean_colors(self):
+        yellow, blue, green, red = mood_gains(1, 0, 3), mood_gains(-1, 0, 3), mood_gains(0, 1, 3), mood_gains(0, -1, 3)
+        self.assertAlmostEqual(yellow[0], yellow[1])
+        self.assertLess(yellow[2], 0.3 * yellow[0])
+        self.assertAlmostEqual(blue[0], blue[1])
+        self.assertGreater(blue[2], 3 * blue[0])
+        self.assertAlmostEqual(green[0], green[2])  # red and blue go down together: a clean green, not a cyan
+        self.assertGreater(green[1], 4 * green[0])
+        self.assertAlmostEqual(red[1], red[2])  # green and blue go down together: a clean red, not a crimson
+        self.assertGreater(red[0], 4 * red[1])
+
     def test_values_outside_the_range_count_as_the_limit(self):
         np.testing.assert_allclose(mood_gains(5, -9), mood_gains(1, -1))
 
@@ -119,6 +146,15 @@ class PipelineTest(unittest.TestCase):
         out = pipe(saturation=0.5, temperature=1.0).correct(np.array([[120.0, 120.0, 120.0]]))
         self.assertGreater(out[0, 0], out[0, 2])  # the saturation has nothing to do with it
 
+    def test_with_the_standard_range_the_ends_are_unmistakable(self):
+        gray = np.array([[100.0, 100.0, 100.0]])
+        yellow, blue = pipe(temperature=1.0, mood_range=3.0).correct(gray)[0], pipe(temperature=-1.0, mood_range=3.0).correct(gray)[0]
+        green, red = pipe(tint=1.0, mood_range=3.0).correct(gray)[0], pipe(tint=-1.0, mood_range=3.0).correct(gray)[0]
+        self.assertTrue(yellow[0] > 90 and yellow[1] > 90 and yellow[2] < 30, yellow)
+        self.assertTrue(blue[2] == 255 and blue[0] < 90 and blue[1] < 90, blue)
+        self.assertTrue(green[1] > 110 and green[0] < 35 and green[2] < 35, green)
+        self.assertTrue(red[0] == 255 and red[1] < 60 and red[2] < 60, red)
+
     def test_it_comes_before_the_black_threshold(self):
         x = np.array([[10.0, 10.0, 10.0]])
         self.assertTrue(np.all(pipe(black_threshold=30.0, temperature=1.0).correct(x) == 0))
@@ -130,6 +166,22 @@ class PipelineTest(unittest.TestCase):
 class SettingsTest(unittest.TestCase):
     def make(self, **kw):
         return Ambilight(Config(**LAYOUT, **kw), None, StillSource(np.zeros((10, 10, 3), np.uint8)), send=False)
+
+    def test_the_range_default_is_three_and_it_is_kept_between_half_and_eight(self):
+        self.assertEqual(3.0, Config().color_mood_range)
+        app = self.make()
+        app.update_config({"color_mood_range": 99})
+        self.assertEqual(8.0, app.cfg.color_mood_range)
+        app.update_config({"color_mood_range": 0})
+        self.assertEqual(0.5, app.cfg.color_mood_range)
+
+    def test_a_new_range_reaches_the_running_colors(self):
+        app = self.make(color_temperature=1.0)
+        app.update_config({"color_mood_range": 1.0})
+        weak = app.colors.correct(GRAYS[:2])[:, 2] / app.colors.correct(GRAYS[:2])[:, 0]
+        app.update_config({"color_mood_range": 5.0})
+        strong = app.colors.correct(GRAYS[:2])[:, 2] / app.colors.correct(GRAYS[:2])[:, 0]
+        self.assertTrue(np.all(strong < weak / 3))
 
     def test_defaults_and_range(self):
         cfg = Config()
@@ -165,6 +217,7 @@ class SettingsTest(unittest.TestCase):
             html = f.read()
         self.assertIn('name="color_temperature"', html)
         self.assertIn('name="color_tint"', html)
+        self.assertIn('name="color_mood_range"', html)
 
 
 @unittest.skipUnless(HAVE_PAHO, "paho-mqtt nicht installiert")
@@ -214,6 +267,18 @@ class HomeAssistantTest(unittest.TestCase):
         self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/color_tint") == "1.00"))
         self.broker.inject("ambicam/set/color_tint", "-7")
         self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/color_tint") == "-1.00"))
+
+    def test_the_range_is_a_number_under_configuration_and_works_live(self):
+        c = self.config_of("color_mood_range")
+        self.assertEqual((0.5, 8.0, 0.5, "box", "config"), (c["min"], c["max"], c["step"], c["mode"], c["entity_category"]))
+        self.assertEqual("3.0", self.broker.retained["ambicam/state/color_mood_range"])
+        self.broker.inject("ambicam/set/color_mood_range", "5")
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/color_mood_range") == "5.0"))
+        self.assertEqual(5.0, self.app.cfg.color_mood_range)
+        self.broker.inject("ambicam/set/color_mood_range", "2.7")  # snapped to half steps
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/color_mood_range") == "2.5"))
+        self.broker.inject("ambicam/set/color_mood_range", "50")
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/color_mood_range") == "8.0"))
 
     def test_a_change_on_the_page_reaches_home_assistant(self):
         self.app.update_config({"color_temperature": -0.2})

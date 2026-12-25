@@ -26,18 +26,23 @@ def zone_means(img_bgr: np.ndarray, zones: np.ndarray) -> np.ndarray:
     return (sums / area[:, None])[:, ::-1]
 
 
-def mood_gains(temperature: float, tint: float) -> np.ndarray:
+def mood_gains(temperature: float, tint: float, mood_range: float = 1.0) -> np.ndarray:
     """Channel gains for the two live sliders "Farbtemperatur" (-1 = blue … +1 = yellow) and "Farbton" (-1 = red … +1 = green).
 
-    Both are opposite pairs of channels with the logarithm of the gains summing to zero (yellow = red and green up, blue down;
-    green = green up, red down), so neither axis makes the picture brighter or darker as a whole. The luminance of a gray is
-    kept exactly: the gains are divided by what they do to a neutral gray's luma. (1, 1, 1) for 0 / 0.
+    Both axes keep the logarithm of the gains summing to zero, so neither makes the picture brighter or darker as a whole: yellow =
+    red and green up, blue down; blue = the opposite; green = green up, red and blue down; red = red up, green and blue down (so the
+    ends are a clean green and a clean red, not a pink: with blue left alone a "red" gray would be crimson). The luminance of a gray
+    is kept exactly: the gains are divided by what they do to a neutral gray's luma. (1, 1, 1) for 0 / 0.
+
+    `mood_range` multiplies the logarithm of the gains: 1 = at the ends one channel is 1.8 times the other, 3 = 6 times, 5 = 20 times.
     """
     t = max(MOOD_MIN, min(float(temperature), MOOD_MAX))
     s = max(MOOD_MIN, min(float(tint), MOOD_MAX))
     if t == 0.0 and s == 0.0:
         return np.ones(3)
-    log = t * TEMPERATURE_STRENGTH * np.array([0.5, 0.5, -1.0]) + s * TINT_STRENGTH * np.array([-1.0, 1.0, 0.0])
+    r = max(MOOD_RANGE_MIN, min(float(mood_range), MOOD_RANGE_MAX))
+    tint_axis = np.array([-0.5, 1.0, -0.5]) if s >= 0.0 else np.array([1.0, -0.5, -0.5])  # green end / red end
+    log = r * (t * TEMPERATURE_STRENGTH * np.array([0.5, 0.5, -1.0]) + abs(s) * TINT_STRENGTH * tint_axis)
     gains = np.exp(log)
     return gains / float(gains @ LUMA)
 
@@ -86,6 +91,7 @@ class ColorPipeline:
         subtract_black: bool = False,
         temperature: float = 0.0,
         tint: float = 0.0,
+        mood_range: float = 1.0,
     ) -> None:
         self.black = np.asarray(black_rgb, dtype=np.float64)
         self.gains = np.asarray(gains_rgb, dtype=np.float64)
@@ -97,7 +103,7 @@ class ColorPipeline:
         self.gain_knee = max(float(gain_knee), 0.0)
         self.input_scale = float(input_scale)
         self.temperature, self.tint = float(temperature), float(tint)
-        self.mood = mood_gains(self.temperature, self.tint)  # (1, 1, 1) = off
+        self.mood = mood_gains(self.temperature, self.tint, mood_range)  # (1, 1, 1) = off
         self.black_excess = np.zeros(3)  # the black of the screen beyond what the profile knows, in camera values
         if profile is not None and subtract_black:
             known = np.zeros(3) if profile_black is None else np.asarray(profile_black, dtype=np.float64)
@@ -148,8 +154,9 @@ class ColorPipeline:
 
 
 MOOD_MIN, MOOD_MAX, MOOD_STEP = -1.0, 1.0, 0.02  # "Farbtemperatur" and "Farbton" in Home Assistant: -1 … 1 in 100 steps
-TEMPERATURE_STRENGTH = 0.4  # at +1/-1 the blue channel is about 0.55 times / 1.8 times the red one before the brightness is kept
-TINT_STRENGTH = 0.3         # at +1/-1 green is about 1.8 times red / red 1.8 times green
+TEMPERATURE_STRENGTH = 0.4  # range 1: at +1/-1 the red (and green) channel is 1.8 times the blue one / blue 1.8 times red
+TINT_STRENGTH = 0.4         # range 1: at +1 green is 1.8 times red and blue; at -1 red is 1.8 times green and blue
+MOOD_RANGE_MIN, MOOD_RANGE_MAX = 0.5, 8.0  # "Bereich" of the two sliders: a multiple of the logarithm of those ratios (3 = 1.8^3 = 6:1)
 SATURATION_MIN, SATURATION_MAX = 0.5, 2.5  # the range of the slider in Home Assistant (steps of 0.1)
 VIBRANCE_MIN, VIBRANCE_MAX = 0.5, 2.5      # the same for vibrance
 GAIN_MIN, GAIN_MAX = 0.5, 4.0              # color gain (steps of 0.1)

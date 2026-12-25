@@ -842,13 +842,18 @@ Speichern oder Neustart (jeder Schritt wird gleich in die laufende Farbkette üb
 | **Farbtemperatur** (blau–gelb) | −1 bis +1 in 100 Stufen (0,02) | −1 = bläulich (kühl), 0 = unverändert, +1 = gelblich (warm) |
 | **Farbton** (rot–grün) | −1 bis +1 in 100 Stufen (0,02) | −1 = rötlich, 0 = unverändert, +1 = grünlich |
 
-- **Die Helligkeit bleibt:** Beide Regler verschieben nur die Farbe. Die Verstärkungen der Farbkanäle sind so gewählt, dass ein Grau gleich hell bleibt (exakt, solange kein Kanal an
-  255 stößt). Bei den Enden ist ein Kanal etwa das 1,8-Fache des anderen: Gelb hebt Rot und Grün und senkt Blau, Blau macht das Umgekehrte, Grün hebt Grün und senkt Rot, Rot macht das Umgekehrte.
+- **Der Bereich ist einstellbar** (Standard **3**, von 0,5 bis 8): Er sagt, wie weit die Enden gehen. An den Enden ist ein Farbkanal **1,8 hoch Bereich** mal so stark wie der andere:
+  Bereich 1 = 1,8 : 1 (schwach), **3 = 6 : 1 (Standard)**, 5 = 20 : 1 (fast eine einzige Farbe). Einstellen in der Weboberfläche (Feld „Bereich der beiden Regler“) oder in Home Assistant unter
+  „Konfiguration“ (Zahl **Farbtemperatur und Farbton: Bereich**, in halben Schritten); beides wirkt sofort. Der erste Stand hatte den Bereich fest auf 1, das war zu wenig.
+- **Die Enden sind saubere Farben:** Gelb hebt Rot und Grün und senkt Blau, Blau hebt Blau und senkt Rot und Grün, Grün hebt Grün und senkt Rot und Blau, Rot hebt Rot und senkt Grün und Blau.
+  Ein Grau von 100 wird beim Bereich 3 zu etwa (106, 106, 18) gelb, (73, 73, 255) blau, (22, 131, 22) grün und (255, 48, 48) rot.
+- **Die Helligkeit bleibt weitgehend:** Beide Regler verschieben die Farbe, die Verstärkungen der Farbkanäle sind so gewählt, dass ein Grau gleich hell bleibt (exakt, solange kein Kanal an
+  255 stößt). Beim kühlen Ende (Blau) stößt bei hellem Bild ein Kanal schnell an 255, weil Blau kaum zur Helligkeit beiträgt: Dort werden helle Farben dann etwas dunkler.
 - **Sie wirken ganz am Ende der Farbkette**, nach Farbprofil, Farbverstärkung, Sättigung und Vibrance, also auch auf Farben, die vorher grau gemacht wurden. Bei 0 und 0 ändert sich nichts, auch kein Rundungsfehler.
 - **Sehr helle Farben:** Ein Kanal, der durch den Regler über 255 käme, wird auf 255 begrenzt (Weiß wird damit zum warmen oder kühlen Weiß, ohne dunkler zu werden).
 - **Gespeichert** werden sie wie alle Einstellungen (`color_temperature` und `color_tint` in `config.json`), in der Weboberfläche stehen sie im Abschnitt der Farben als zwei Zahlenfelder. Das **Farbprofil bleibt unberührt**:
   Es sagt, wie die Kamera den TV sieht, die Regler sind dein Geschmack für die Wandfarbe. Eine neue Kalibrierung ändert sie nicht.
-- **Nicht ausprobiert** habe ich, wie die Stärke an deiner Wand aussieht. Die Stärke (Faktor 1,8 an den Enden) ist ein Schätzwert, den ich nach deinen Eindrücken verändern kann.
+- **Nicht ausprobiert** habe ich, wie die Stärke an deiner Wand aussieht. Der Standard 3 ist die Antwort auf „der Bereich ist zu klein“ (der erste Stand mit Bereich 1 wirkte zu schwach); stell ihn nach deinem Eindruck ein.
 
 ## Der TV bleibt, wie er war (Eckenerkennung)
 

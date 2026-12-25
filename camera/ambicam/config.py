@@ -66,6 +66,7 @@ class Config:
     color_gain: float = 1.0  # plain multiplier on the colors (software, not the camera); 1 = unchanged
     color_temperature: float = 0.0  # live slider "Farbtemperatur": -1 = blue … +1 = yellow (the colors keep their brightness)
     color_tint: float = 0.0  # live slider "Farbton": -1 = red … +1 = green
+    color_mood_range: float = 3.0  # how far the two sliders reach: at the ends one channel is 1.8 ** range times the other (3 = 6:1)
     vibrance: float = 1.0  # like saturation, but pale colors gain more than vivid ones; 1 = off
     led_blur: int = 0  # soften along the strip: level 0..20 (0 = off), logarithmic, see colors.blur_sigma
     black_threshold: float = 12.0
@@ -197,6 +198,8 @@ class Config:
                     raise ValueError("usb_format muss MJPG oder YUYV sein")
             if key in ("color_temperature", "color_tint"):
                 new = max(-1.0, min(new, 1.0))
+            if key == "color_mood_range":
+                new = max(0.5, min(new, 8.0))
             if key == "picture_threshold":
                 new = max(0.0, min(new, 255.0))
             if key == "picture_off_delay_s":
