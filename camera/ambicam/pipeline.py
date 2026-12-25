@@ -20,6 +20,7 @@ from .colors import ColorPipeline, blur_along_strip, blur_sigma, white_gains, zo
 from .config import CAMERA_KEYS, FLIP_KEYS, Config
 from .darktone import DarkToneStabilizer
 from .layout import balance_weights
+from .ledcal import LedCorrection, LedFitError
 from .whitebalance import balance_gains
 from .letterbox import LetterboxDetector
 from .profilecheck import check_profile, exposure_scale, profile_black
@@ -57,6 +58,7 @@ class Ambilight(threading.Thread):
         self.sender = WledSender()
         self.letterbox = LetterboxDetector()
         self.dark_tone = DarkToneStabilizer()
+        self._led_hold: np.ndarray | None = None  # while set, the strip shows exactly this (LED calibration), whatever the camera sees
         self._picture_level = 0.0  # how bright the screen is in the last picture (black level taken off, 0..255)
         self._picture_seen = float("-inf")  # when the screen last showed something (time.monotonic)
         self._picture_frame_at = float("-inf")  # when the camera last delivered a frame (time.monotonic)
@@ -118,7 +120,14 @@ class Ambilight(threading.Thread):
         weights = None
         if self.layout.count and abs(c.brightness_balance) > 1e-9:
             weights = balance_weights(self.layout.led_heights(), c.brightness_balance)
-        self.output = OutputStage(c.brightness, c.flicker_threshold, weights)
+        led = None
+        if c.led_profile_enabled and c.led_profile:
+            try:
+                led = LedCorrection.from_dict(c.led_profile)
+            except LedFitError:
+                log.warning("LED-Korrektur in der Einstellung ist unbrauchbar und wird ignoriert")
+        self.led_correction = led
+        self.output = OutputStage(c.brightness, c.flicker_threshold, weights, correction=led)
         self.dark_tone.configure(c.dark_tone, self.layout.count)  # keeps its state, so changing another setting does not make it jump
         self._zones_key = None
         self.letterbox.delay_s = max(float(c.letterbox_delay_s), 0.0)
@@ -489,6 +498,22 @@ class Ambilight(threading.Thread):
         self._tv_ready().home()
         self._tv = None
 
+    @contextlib.contextmanager
+    def led_test(self):
+        """For the LED calibration: the strip shows only what `set_leds` says (black at first), nothing the camera sees,
+        and the normal colors are back afterwards."""
+        self._led_hold = np.zeros((self.layout.count, 3), np.uint8)
+        try:
+            yield
+        finally:
+            self._led_hold = None
+
+    def set_leds(self, rgb) -> None:
+        """One color on all LEDs (only while `led_test` is on). Values as they are sent to WLED, 0..255."""
+        if self._led_hold is None:
+            raise RuntimeError("set_leds nur innerhalb von led_test")
+        self._led_hold = np.tile(np.clip(np.rint(np.asarray(rgb, dtype=np.float64)), 0, 255).astype(np.uint8), (self.layout.count, 1))
+
     def test_sides(self, seconds: float = 5.0) -> None:
         self._test_until = time.monotonic() + seconds
 
@@ -702,7 +727,10 @@ class Ambilight(threading.Thread):
         """One output step. Returns what was sent (or None). Public for tests."""
         with self.lock:
             cfg, layout = self.cfg, self.layout
-            if now < self._test_until:
+            if self._led_hold is not None:
+                packet = self._led_hold
+                self.leds = packet
+            elif now < self._test_until:
                 packet = sides_pattern(layout, cfg.brightness)
             else:
                 if not cfg.enabled or self.smoother.current is None or now - self._last_target > TARGET_TIMEOUT:

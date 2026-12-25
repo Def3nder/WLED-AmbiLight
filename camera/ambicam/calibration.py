@@ -554,20 +554,22 @@ def start(app, tv=None, kind: str = "basic") -> None:
     """Start a calibration in the background; progress and result appear in app.calibration.
 
     kind: "basic" (corners, black level, white balance), "colors" (reference colors → color profile),
-    "exposure" (best exposure time and gain), "pastel" (how well the camera sees pastels, measuring only)
-    or "corners" (only find the screen).
+    "exposure" (best exposure time and gain), "pastel" (how well the camera sees pastels, measuring only),
+    "corners" (only find the screen) or "leds" (what the LED strip really shows on the wall → a correction, ledcal.py).
     """
-    from . import exposure  # imported late: exposure itself imports this module
+    from . import exposure, ledcal  # imported late: these import this module
 
     runners = {"basic": run_calibration, "colors": run_color_calibration,
                "exposure": exposure.run_exposure_optimization, "pastel": exposure.run_pastel_check,
-               "corners": run_corner_detection}
+               "corners": run_corner_detection, "leds": ledcal.run_led_calibration}
     if kind not in runners:
         raise ValueError(f"unbekannte Art des Einmessens: {kind!r}")
     if app.calibration.get("running"):
         raise CalibrationError("Einmessen läuft bereits")
-    if kind != "corners":  # the corner run builds its own connection (and reports a missing TV address as its error)
+    if kind not in ("corners", "leds"):  # these runs build their own connection (and report a missing TV address themselves)
         tv = tv or app.tv_factory()
+    elif kind == "leds" and tv is None and app.cfg.tv_adb_host.strip():
+        tv = app.tv_factory()
     app.calibration = {"running": True, "kind": kind, "step": "Starte …", "started": time.time()}
 
     def progress(step: str) -> None:

@@ -209,10 +209,13 @@ class HomeAssistantBridge:
             app.update_config({"picture_off_delay_s": round(float(value))})  # kept in 0..3600 by the settings
         elif key == "test_sides":
             app.test_sides()
-        elif key in ("calibrate", "calibrate_colors", "calibrate_corners"):
+        elif key == "led_profile_enabled":
+            app.update_config({"led_profile_enabled": value.upper() == "ON"})
+        elif key in ("calibrate", "calibrate_colors", "calibrate_corners", "calibrate_leds"):
             from . import calibration
 
-            calibration.start(app, kind={"calibrate_colors": "colors", "calibrate_corners": "corners"}.get(key, "basic"))
+            calibration.start(app, kind={"calibrate_colors": "colors", "calibrate_corners": "corners",
+                                         "calibrate_leds": "leds"}.get(key, "basic"))
         else:
             raise ValueError("unbekannter Befehl")
         self.publish_state()  # echo, so Home Assistant shows the real value even if nothing changed
@@ -283,6 +286,10 @@ class HomeAssistantBridge:
                payload_press="PRESS", entity_category="config", icon="mdi:crop-free")
         entity("button", "calibrate", "Automatisch einmessen", command_topic=cmd("calibrate"),
                payload_press="PRESS", entity_category="config", icon="mdi:target")
+        entity("button", "calibrate_leds", "LEDs kalibrieren", command_topic=cmd("calibrate_leds"),
+               payload_press="PRESS", entity_category="config", icon="mdi:led-strip-variant")
+        entity("switch", "led_profile_enabled", "LED-Korrektur", command_topic=cmd("led_profile_enabled"),
+               state_topic=st("led_profile_enabled"), icon="mdi:led-strip-variant")
         entity("button", "calibrate_colors", "Farben automatisch kalibrieren", command_topic=cmd("calibrate_colors"),
                payload_press="PRESS", entity_category="config", icon="mdi:palette")
         entity("binary_sensor", "profile_mismatch", "Farbprofil passt nicht", state_topic=st("profile_mismatch"),
@@ -328,6 +335,7 @@ class HomeAssistantBridge:
             "color_gain": f"{cfg.color_gain:.2f}",
             "led_blur": str(int(cfg.led_blur)),
             "letterbox": "ON" if cfg.letterbox else "OFF",
+            "led_profile_enabled": "ON" if cfg.led_profile_enabled else "OFF",
             "picture_off_delay": str(int(round(cfg.picture_off_delay_s))),
         }
         for key, value in states.items():

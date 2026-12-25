@@ -25,7 +25,7 @@ log = logging.getLogger("ambicam.backups")
 KEEP = 60
 MIN_GAP_S = 600
 NAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(_\d+)?\.json$")
-CALIBRATION_FILE_KEYS = ("corners", "black_level_rgb", "white_gains_rgb", "colour_gains", "color_profile")
+CALIBRATION_FILE_KEYS = ("corners", "black_level_rgb", "white_gains_rgb", "colour_gains", "color_profile", "led_profile")
 
 
 def backups_dir(config_path: str) -> str:
@@ -56,14 +56,14 @@ def _write(path: str, text: str) -> None:
 
 
 def _worth_keeping(old: dict) -> bool:
-    return bool(old.get("color_profile")) or bool(old.get("corners"))
+    return bool(old.get("color_profile")) or bool(old.get("led_profile")) or bool(old.get("corners"))
 
 
 def make_backup(config_path: str, old: dict, new: dict, now: float | None = None) -> str | None:
     """Keep `old` (the calibration that is about to be replaced by `new`). Returns the file name, or None if nothing was kept."""
     if not _worth_keeping(old):
         return None
-    profile_replaced = bool(old.get("color_profile")) and old.get("color_profile") != new.get("color_profile")
+    profile_replaced = any(old.get(k) and old.get(k) != new.get(k) for k in ("color_profile", "led_profile"))
     folder = backups_dir(config_path)
     names = _names(folder)
     now = time.time() if now is None else now
@@ -83,6 +83,8 @@ def make_backup(config_path: str, old: dict, new: dict, now: float | None = None
     reason = "Farbprofil ersetzt" if profile_replaced else "Kalibrierung geändert"
     if profile_replaced and not new.get("color_profile"):
         reason = "Farbprofil gelöscht"
+    if profile_replaced and old.get("color_profile") == new.get("color_profile"):  # only the LED correction changed
+        reason = "LED-Korrektur gelöscht" if not new.get("led_profile") else "LED-Korrektur ersetzt"
     doc = {"version": 1, "saved": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), "reason": reason,
            "calibration": {k: old[k] for k in CALIBRATION_FILE_KEYS if k in old}}
     path = os.path.join(folder, name)
@@ -150,6 +152,8 @@ def restore_changes(cfg, calibration: dict) -> tuple[dict, list[str]]:
     """What to apply to bring a backup back: its calibration, and the camera settings its colour profile was measured with
     (the profile is only valid for them). Returns (changes, notes)."""
     changes = {k: calibration[k] for k in CALIBRATION_FILE_KEYS if k in calibration}
+    if calibration.get("led_profile"):
+        changes["led_profile_enabled"] = True
     notes: list[str] = []
     profile = calibration.get("color_profile") or {}
     if profile:

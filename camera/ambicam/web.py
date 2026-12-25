@@ -136,6 +136,12 @@ def make_handler(app: Ambilight):
                                         "check": app.profile_check, "enabled": app.cfg.color_profile_enabled})
             if path == "/api/backups":
                 return self._json(200, {"backups": app.list_backups()})
+            if path == "/api/led-profile":
+                profile = app.cfg.led_profile
+                if not profile:
+                    return self._json(404, {"error": "Noch keine LED-Korrektur"})
+                return self._json(200, {"created": profile.get("created"), "summary": profile.get("summary"),
+                                        "patches": profile.get("patches"), "enabled": app.cfg.led_profile_enabled})
             if path == "/api/wled-info":
                 try:
                     return self._json(200, app.wled_info())
@@ -182,6 +188,9 @@ def make_handler(app: Ambilight):
                     return self._json(200, {"ok": True})
                 if path == "/api/calibrate-colors":
                     calibration.start(app, kind="colors")
+                    return self._json(202, {"started": True})
+                if path == "/api/calibrate-leds":
+                    calibration.start(app, kind="leds")
                     return self._json(202, {"started": True})
                 if path == "/api/drift-check":
                     result = app.check_drift()

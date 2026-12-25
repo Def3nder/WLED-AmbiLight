@@ -90,6 +90,17 @@
         <button id="clearProfile">Farbprofil löschen</button>
       </div>
       <div class="row">
+        <button class="primary" id="calLeds" title="Der Streifen zeigt Testfarben, die Kamera misst das Wandlicht um den TV. Daraus entsteht eine Korrektur der LED-Farben (Weiß wird neutral, Mischfarben stimmen). Voraussetzung: Ecken und Farbprofil. Der TV zeigt dabei Schwarz.">LEDs kalibrieren (per adb)</button>
+        <button id="clearLeds">LED-Korrektur löschen</button>
+      </div>
+      <details id="ledBox" hidden>
+        <summary id="ledSummary"></summary>
+        <p class="hint">Die Kamera sieht das Licht der LEDs auf der Wand um den TV. Gewünscht = die Farbe, die gezeigt werden soll (im Verhältnis zum hellsten neutralen Weiß, das der
+          Streifen kann). „Ohne Korrektur“ = was der Streifen an der Wand zeigt, wenn man ihm die Farbe einfach schickt. „Mit Korrektur“ = das Ergebnis der Prüfmessung.
+          ΔE: Farbabweichung ohne die Helligkeit, unter 3 kaum sichtbar. Farben, die kräftiger sind als die drei LED-Farben, können nicht erreicht werden (grau) und zählen nicht.</p>
+        <table class="data" id="ledTable"></table>
+      </details>
+      <div class="row">
         <button class="primary" id="calExposure" title="Zeigt Schwarz, Weiß und Pastelltöne, probiert Belichtungszeit und Verstärkung durch und übernimmt die Werte, bei denen die Kamera am besten ausgenutzt wird. Dauert etwa eine Minute. Die alten Werte lassen sich wiederherstellen.">Belichtung &amp; Verstärkung optimieren (per adb)</button>
         <button id="calPastel" title="Misst nur, wie gut die Kamera Pastelltöne trennt. Ändert keine Einstellung.">Pastelltöne prüfen (per adb)</button>
         <button id="tvHome" title="Beendet die Testfarbe am TV (Klick auf eine Farbzeile) und zeigt wieder den Startbildschirm">Testfarbe am TV beenden</button>
@@ -206,6 +217,7 @@
             die nur die <i>Zeit</i> weichzeichnet. Die Enden des Streifens gelten als nicht verbunden.</div>
           <label>Schwarzschwelle (0–255)<input name="black_threshold" type="number" step="1" min="0" max="128"></label>
           <label class="check"><input type="checkbox" name="color_profile_enabled"> Farbprofil verwenden</label>
+          <label class="check"><input type="checkbox" name="led_profile_enabled"> LED-Korrektur verwenden</label>
         </fieldset>
         <fieldset><legend>Glättung</legend>
           <label>Verfahren<select name="smoothing_mode">
@@ -478,6 +490,15 @@ $("#calColors").onclick = async () => {
   try { await api("/api/calibrate-colors", {}); calibrationWasRunning = true; say("Farbkalibrierung gestartet …"); }
   catch (e) { say(e.message, "err"); }
 };
+$("#calLeds").onclick = async () => {
+  try { await api("/api/calibrate-leds", {}); calibrationWasRunning = true; say("LED-Kalibrierung gestartet …"); }
+  catch (e) { say(e.message, "err"); }
+};
+$("#clearLeds").onclick = async () => {
+  if (!confirm("LED-Korrektur löschen? Die Farben gehen dann wieder unverändert an den Streifen.")) return;
+  try { await api("/api/config", {led_profile: {}}); await loadLedProfile(); await loadBackups(); say("LED-Korrektur gelöscht", "ok"); }
+  catch (e) { say(e.message, "err"); }
+};
 $("#clearProfile").onclick = async () => {
   if (!confirm("Farbprofil löschen? Es gilt dann wieder der einfache Weiß-/Schwarzabgleich.")) return;
   try { await api("/api/config", {color_profile: {}}); await loadProfile(); await loadBackups(); say("Farbprofil gelöscht", "ok"); }
@@ -528,6 +549,36 @@ async function loadProfile() {
   $("#profileTable").innerHTML = `<tr><th>Farbe</th><th>Gesendet</th><th>Kamera</th><th>Korrigiert</th><th>ΔE vorher</th><th>ΔE nachher</th></tr>${rows}`;
   box.hidden = false;
 }
+function ledSummaryText(r) {
+  const m = r.mean || {}, warn = (r.warnings || []).join(" · ");
+  const cast = (r.white_cast || []).map((v) => Math.round(v * 100)).join(" / ");
+  const loss = Math.round((r.white_loss || 0) * 100);
+  if (r.applied) {
+    return [`LED-Korrektur übernommen: Farbabweichung der Prüffarben ΔE ${m.before} → ${m.after} (Gamma ${r.gamma}). Das Weiß des Streifens hatte Rot/Grün/Blau ${cast} % der stärksten Farbe; ` +
+      `für ein neutrales Weiß gibt er ${loss} % Helligkeit ab.` + (warn ? " " + warn : ""), warn ? "err" : "ok"];
+  }
+  return [r.note || ("LED-Korrektur nicht übernommen. " + warn), "err"];
+}
+function showLedResult(r) {
+  const [text, kind] = ledSummaryText(r);
+  say(text, kind);
+  loadLedProfile(); loadBackups();
+}
+async function loadLedProfile() {
+  const box = $("#ledBox");
+  let p;
+  try { p = await api("/api/led-profile"); } catch (e) { box.hidden = true; return; }
+  const s = p.summary || {}, m = s.mean || {};
+  const when = p.created ? new Date(p.created * 1000).toLocaleString("de-DE") : "";
+  $("#ledSummary").textContent = `LED-Korrektur von ${when}${p.enabled ? "" : " (ausgeschaltet)"}: Farbabweichung ΔE ${m.before} → ${m.after} · Gamma ${s.gamma} · neutrales Weiß kostet ${Math.round((s.white_loss || 0) * 100)} % Helligkeit`;
+  const rows = (p.patches || []).map((r) => `<tr class="clickrow"><td>${r.name}</td>
+    <td><span class="sw" style="background:${rgbCss(r.target)}"></span></td>
+    <td><span class="sw" style="background:${rgbCss(r.wall)}"></span></td>
+    <td><span class="sw" style="background:${rgbCss(r.wall_corrected)}"></span></td>
+    <td>${r.error_before.toFixed(1)}</td><td class="${r.reachable ? deClass(r.error_after) : ""}">${r.error_after.toFixed(1)}${r.reachable ? "" : " (außerhalb)"}</td></tr>`).join("");
+  $("#ledTable").innerHTML = `<tr><th>Farbe</th><th>Gewünscht</th><th>Ohne Korrektur</th><th>Mit Korrektur</th><th>ΔE vorher</th><th>ΔE nachher</th></tr>${rows}`;
+  box.hidden = false;
+}
 function showColorResult(r) {
   const m = r.mean, g = r.groups || {};
   const skin = (g["Haut"] ? `, Hauttöne ${g["Haut"].before} → ${g["Haut"].after}` : "") +
@@ -537,8 +588,8 @@ function showColorResult(r) {
   else say(r.note || ("Profil nicht übernommen. " + warn), "err");
   loadProfile(); loadBackups();
 }
-const KIND_LABEL = {basic: "Einmessen", colors: "Farbkalibrierung", exposure: "Belichtung optimieren", pastel: "Pastell-Prüfung", corners: "Ecken erkennen"};
-const BUSY_BUTTONS = ["#calAuto", "#calColors", "#calExposure", "#calPastel", "#autodetect"];
+const KIND_LABEL = {basic: "Einmessen", colors: "Farbkalibrierung", leds: "LED-Kalibrierung", exposure: "Belichtung optimieren", pastel: "Pastell-Prüfung", corners: "Ecken erkennen"};
+const BUSY_BUTTONS = ["#calAuto", "#calColors", "#calLeds", "#calExposure", "#calPastel", "#autodetect"];
 const setBusy = (b) => BUSY_BUTTONS.forEach((id) => $(id).disabled = b);
 function showCalibration(c) {
   if (c.running) {
@@ -550,6 +601,7 @@ function showCalibration(c) {
   calibrationWasRunning = false;
   if (c.error) { say(`${KIND_LABEL[c.kind] || "Einmessen"} fehlgeschlagen: ${c.error}`, "err"); return; }
   if (c.kind === "colors") { showColorResult(c.result || {}); return; }
+  if (c.kind === "leds") { showLedResult(c.result || {}); return; }
   if (c.kind === "exposure") { showExposureResult(c.result || {}); return; }
   if (c.kind === "pastel") { showPastelResult(c.result || {}); return; }
   if (c.kind === "corners") {  // started from Home Assistant: show what the button of this page would have shown
@@ -777,7 +829,7 @@ function refreshImages() {  // the rectified picture is small and changes slowly
 }
 $("#snap").onerror = () => setTimeout(refreshSnapshot, 2000);  // the stream broke off (restart, network): reconnect
 window.onresize = () => { drawOverlay(); if (status) drawLeds(); };
-updateHint(); poll(); refreshSnapshot(); refreshImages(); loadProfile(); loadBackups();
+updateHint(); poll(); refreshSnapshot(); refreshImages(); loadProfile(); loadLedProfile(); loadBackups();
 </script>
 </body>
 </html>

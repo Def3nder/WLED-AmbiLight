@@ -592,6 +592,41 @@ An der echten Camera Module 3 (2026-12-15, HDR aus, 1/1000 s, jeweils neu kalibr
   zusätzlich zu Kurven und Matrix) war an denselben Messungen **schlechter** (ΔE 3,95 bis 4,50 statt 3,51, Auslassungsprobe), weil 46 Farben dafür nicht reichen. Das
   jetzige Modell ist also richtig dimensioniert, der Rest liegt bei den satten Randfarben.
 
+### LEDs kalibrieren (Korrektur der LED-Farben)
+
+Das Farbprofil sorgt dafür, dass die Kamera den **TV** richtig sieht. Was der **LED-Streifen** an der Wand daraus macht, ist eine zweite Frage: Sein Weiß ist meist
+getönt, seine drei Farben sind nicht die des TV, die Helligkeit folgt dem Wert nicht linear, und die Wand färbt das Licht noch einmal. Die Kamera sieht neben dem TV auch die
+**Wand um den TV**, die von den LEDs beleuchtet wird. Damit lässt sich der Streifen genauso einmessen wie der TV:
+
+**Knopf „LEDs kalibrieren (per adb)“** (Weboberfläche, und in Home Assistant der Knopf **LEDs kalibrieren** unter „Konfiguration“). **Voraussetzungen:** festgelegte Ecken, ein Farbprofil
+(„Farben automatisch kalibrieren“: die Kamera muss Farben richtig sehen), die WLED-Adresse und möglichst die TV-Adresse (adb, damit der TV auf Schwarz gestellt wird). Das Raumlicht sollte gedämpft und
+gleichmäßig sein (ein Wandbild im Dunkeln misst genauer), die Helligkeit in WLED so, wie du sie später verwendest. Die Messung dauert etwa 2 bis 3 Minuten.
+
+1. Der TV zeigt Vollbild **Schwarz** (er wird danach in den vorherigen Zustand zurückgestellt, wie bei der Farbkalibrierung). Ohne TV-Adresse muss er in dieser Zeit schwarz oder aus sein.
+2. Alle LEDs aus (Bild als Grundlage), dann alle weiß. Daraus wird die **beleuchtete Wandfläche** bestimmt (rund um den TV, ohne den TV selbst) und eine **Belichtung** gesucht, bei der das Wandlicht
+   hell genug und nicht abgeschnitten ist (längere Belichtung, wenn das Wandlicht schwach ist; die Belichtung der Einstellungen bleibt unverändert).
+3. Die 46 Referenzfarben der Farbkalibrierung gehen nacheinander auf **alle** LEDs. Zu jeder misst die Kamera das Licht, das **dazukommt** (das Bild mit den LEDs aus wird abgezogen, Raumlicht und TV fallen
+   damit heraus) und rechnet es mit dem Farbprofil in die Farbe um, die ein TV zeigen müsste, damit es gleich aussieht.
+4. Aus den Messwerten wird ein einfaches Modell des Streifens angepasst: **ein Gamma** (wie hell der Streifen bei welchem Wert wirklich leuchtet) und **eine 3×3-Matrix** (wie die Wand die drei LED-Farben zeigt).
+   LED-Licht addiert sich, daher reicht das. Sehr dunkle Farben, die die Kamera nur mit wenigen Stufen misst, bleiben beim Anpassen draußen (die Kurve läuft durch sie hindurch).
+5. Die **Umkehrung** davon ist die Korrektur: Für jede gewünschte Farbe wird der Wert berechnet, den der Streifen bekommen muss, damit die Wand sie zeigt. **Weiß wird neutral:** Der stärkste LED-Kanal läuft voll, die anderen
+   so weit gedrosselt, wie es für ein Weiß ohne Farbstich nötig ist. Das **kostet Helligkeit** (der Bericht nennt den Wert, bei einem stark bläulichen Streifen ist es viel); mit dem Regler „Helligkeit“ in Home Assistant lässt sich das ausgleichen.
+6. **Prüfmessung:** 16 Farben (Grautöne, Grundfarben, Pastell, Haut, Glut) werden **mit** der Korrektur gesendet und noch einmal gemessen. Nur wenn diese Farben dann tatsächlich besser sind (Farbabweichung ohne die Helligkeit höchstens 90 % von vorher),
+   wird die Korrektur übernommen. Sonst bleibt alles, wie es war, und der Bericht sagt „Kein Gewinn“.
+
+- **Ergebnis:** Der Bericht zeigt die Farbabweichung der Prüffarben **vorher und nachher** (ΔE ohne Helligkeit, unter 3 kaum sichtbar), das Gamma, wie das Weiß des Streifens aussah (Rot/Grün/Blau in Prozent der stärksten Farbe)
+  und eine Tabelle der Prüffarben (gewünscht, ohne Korrektur, mit Korrektur). Farben, die **kräftiger sind als die drei LED-Farben** (reines Rot, Grün, Blau, oft Gelb), kann der Streifen nicht zeigen, ohne dass eine LED „negativ“
+  leuchtet: Sie werden so nah wie möglich angenähert und zählen nicht in die Bewertung.
+- **Wo sie wirkt:** ganz am Ende der Kette, vor der Helligkeit: Farbprofil, Farbverstärkung, Sättigung, Vibrance, Farbtemperatur und Farbton, Weichzeichnung, Glättung, **LED-Korrektur**, Helligkeit. Die Live-Regler
+  (Farbtemperatur und Farbton) verschieben also die Farbe, die gewünscht wird, und die Korrektur sorgt dafür, dass der Streifen sie auch so zeigt.
+- **Vergleichen:** In Home Assistant gibt es unter „Steuerung“ den Schalter **LED-Korrektur** (an/aus, wirkt sofort), in der Weboberfläche den Haken „LED-Korrektur verwenden“. **„LED-Korrektur löschen“** entfernt sie.
+  Sie liegt in der Kalibrierdatei und wird mit den **Sicherungen der Kalibrierung** aufgehoben und wiederhergestellt.
+- **Neu einmessen**, wenn sich etwas an WLED ändert (Helligkeit, Gamma-Einstellung, Farbreihenfolge), der Streifen getauscht wird oder die Wand eine andere Farbe bekommt.
+- **Grenzen:** Gemessen wird die **Wandfläche um den TV als Ganzes** und für alle LEDs gleich. Unterschiede zwischen den Seiten (eine Seite mit anderem Wandabstand oder von einem Möbel verdeckt) werden nicht ausgeglichen.
+  Die Umrechnung der Kamerawerte bei längerer Belichtung nimmt eine lineare Kamera an (wie die Belichtungs-Ausgleich-Näherung). Bei sehr schwachem Wandlicht warnt der Bericht.
+- **Stand:** In der Simulation (ein bläulicher, nichtlinearer Streifen an einer Wand, mit Kamerarauschen) macht die Korrektur das Weiß neutral und senkt die Farbabweichung der erreichbaren Prüffarben von etwa 15 auf unter 3. **An einem echten Streifen und
+  einer echten Kamera ist sie noch nicht probiert**; ob die Wandfläche bei dir genug Licht bekommt und wie genau die Umrechnung ist, zeigt erst die erste Messung (siehe die Zahlen im Bericht und die Warnungen).
+
 ### Farben am TV ansehen (Klick auf eine Zeile)
 
 In der Tabelle des Farbprofils und in der Pastell-Tabelle zeigt ein **Klick auf eine Zeile** die Farbe am TV
@@ -1133,6 +1168,7 @@ Alles Folgende gilt für den Stand dieses Repositorys; die Übersicht und die Gr
   - **Ecken automatisch erkennen** über ein weißes Fenster auf einem **laufenden Netflix-Film**: Der Film läuft weiter, die Kamera findet den Bildschirm.
   - Das Lesen des TV-Zustands (Standby, Bildschirmschoner, App im Vordergrund), das Fenster über dem Bildschirmschoner (er läuft weiter) und die Wiederherstellung von Standby und YouTube.
 - **Noch nicht an der echten Hardware geprüft:**
+  - die **LED-Kalibrierung** (siehe „LEDs kalibrieren“): getestet nur in der Simulation
   - das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“
   - der Rückfall bei einem fehlgeschlagenen Update
   - Spiegelungen und Verzögerung im Wohnzimmer; die Farbtreue im Film (die Zahlen gelten für Vollbild-Referenzfarben, bei gemischtem Bildinhalt kann ein TV anders aussehen)

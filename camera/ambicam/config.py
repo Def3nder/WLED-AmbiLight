@@ -24,7 +24,7 @@ SECRET_KEYS = {"mqtt_password"}
 FLIP_KEYS = {"flip_horizontal", "flip_vertical"}
 # What the calibration *measures* (corners, black level, white balance, color profile). It lives in its own
 # file next to the settings, so that the settings stay short and readable: config.json → config.calibration.json
-CALIBRATION_KEYS = ("corners", "black_level_rgb", "white_gains_rgb", "colour_gains", "color_profile")
+CALIBRATION_KEYS = ("corners", "black_level_rgb", "white_gains_rgb", "colour_gains", "color_profile", "led_profile")
 
 
 @dataclass
@@ -75,6 +75,8 @@ class Config:
     # result of "Farben automatisch kalibrieren" (colorprofile.py); replaces black level and gains
     color_profile: dict = field(default_factory=dict)
     color_profile_enabled: bool = True
+    led_profile: dict = field(default_factory=dict)  # LED calibration: what the strip really shows and what to send instead (ledcal.py)
+    led_profile_enabled: bool = True
 
     # smoothing and output (see smoothing.py; defaults follow HyperHDR)
     smoothing_mode: str = "spring"
@@ -152,6 +154,7 @@ class Config:
             d[f"{key}_set"] = bool(d[key])
             d[key] = ""
         d["color_profile_present"] = bool(d.pop("color_profile"))  # the big table has its own endpoint
+        d["led_profile_present"] = bool(d.pop("led_profile"))
         return d
 
     def layout(self) -> LedLayout:

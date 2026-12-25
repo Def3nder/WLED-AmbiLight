@@ -109,14 +109,18 @@ class OutputStage:
     """
 
     def __init__(self, brightness: float = 0.8, flicker_threshold: float = 2.0,
-                 weights: np.ndarray | None = None) -> None:
+                 weights: np.ndarray | None = None, correction=None) -> None:
         self.brightness = float(np.clip(brightness, 0.0, 1.0))
         self.threshold = max(float(flicker_threshold), 0.0)
         self.weights = None if weights is None else np.asarray(weights, dtype=np.float64)  # brightness factor per LED
         self.shown: np.ndarray | None = None
+        self.correction = correction  # LED calibration (ledcal.LedCorrection): desired colors → what to send, before the brightness
 
     def apply(self, current: np.ndarray, settled: bool) -> np.ndarray:
-        scaled = np.asarray(current) * self.brightness
+        x = np.asarray(current)
+        if self.correction is not None and x.ndim == 2 and x.shape[1] == 3 and len(x):
+            x = self.correction.apply(x)
+        scaled = x * self.brightness
         if self.weights is not None and scaled.ndim == 2 and scaled.shape[0] == self.weights.shape[0]:
             scaled = scaled * self.weights[:, None]
         want = np.clip(np.rint(scaled), 0, 255)

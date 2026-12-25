@@ -129,6 +129,7 @@ Das Einmessen ist in [camera/README.md](camera/README.md#einmessen) beschrieben.
 | Ein-Knopf-Einmessen | Schwarzwert, Weißabgleich und Selbsttest mit farbigen Rändern über adb; erkennt auch eine kopfüber hängende Kamera | [camera/README.md](camera/README.md#ein-knopf-alles-automatisch-empfohlen) |
 | Farben automatisch kalibrieren | 46 Referenzfarben (Graustufen, Primärfarben, Pastelle, Hauttöne, dunkle Farben für dunkle Szenen) werden gezeigt, gemessen und zu einer Korrektur aus Kennlinien und Farbmatrix zusammengesetzt; der Restfehler wird ehrlich mit Auslassen je einer Farbe geschätzt | [camera/README.md](camera/README.md#farben-automatisch-kalibrieren) |
 | Belichtung und Verstärkung optimieren | Sucht Belichtungszeit und Verstärkung so, dass die Kamera ausgenutzt wird und Pastellfarben nicht in der Sättigung untergehen (per Knopf, nie von selbst) | [camera/README.md](camera/README.md#belichtung-und-verstärkung-optimieren-knopf) |
+| LEDs kalibrieren | Die Kamera misst das Licht des Streifens auf der Wand um den TV (46 Farben, Prüfmessung mit Korrektur); aus Gamma und einer 3×3-Matrix wird eine Korrektur, die das Weiß neutral macht und Mischfarben stimmig. **In der Simulation geprüft, an echter Hardware noch nicht.** | [camera/README.md](camera/README.md#leds-kalibrieren-korrektur-der-led-farben) |
 | Farbstufen | **Farbverstärkung** (0,5 bis 4), **Sättigung** und **Vibrance** (je 0,5 bis 2,5) und die Live-Regler **Farbtemperatur** (blau–gelb) und **Farbton** (rot–grün, −1 bis 1): rein in der Software, die Kamera wird nicht verstellt | [camera/README.md](camera/README.md#farbverstärkung-sättigung-und-vibrance) |
 | Farbprofil-Prüfung | Das Profil merkt sich Belichtung und Kamera-Gains der Kalibrierung und warnt, wenn sie abweichen; der Schwarzwert wird vor dem Profil abgezogen (gegen einen grünlichen Boden in dunklen Bildteilen), optional gleicht ein Faktor die Belichtung aus | [camera/README.md](camera/README.md#das-farbprofil-und-die-kamera-einstellung-warnung-schwarzwert-ausgleich) |
 | Verstärkung ab Helligkeit | Farbverstärkung, Sättigung und Vibrance blenden im Dunkeln aus: kräftige Farben bleiben kräftig, der Rauschboden wird nicht mitverstärkt | [camera/README.md](camera/README.md#farbverstärkung-sättigung-und-vibrance) |
@@ -148,8 +149,8 @@ Per MQTT Discovery erscheint ein Gerät **AmbiCam** (Mosquitto-Add-on oder ein a
 
 | Bereich | Einträge |
 |---|---|
-| **Steuerung** | **AmbiCam** (Kamera an/aus; einen Schalter „Ambilight“ gibt es hier nicht mehr), Helligkeit, Glättung (Verfahren), Helligkeitsverteilung (−1 bis 1), Dunkelton-Stabilisierung (0 bis 1), Verstärkung ab Helligkeit (0 bis 100), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, **Farbtemperatur** (blau–gelb) und **Farbton** (rot–grün, beide −1 bis 1, wirken live), Filmbalken erkennen |
-| **Konfiguration** | Knöpfe „Ecken automatisch erkennen“, „Automatisch einmessen“ und „Farben automatisch kalibrieren“, Zahlen „TV Bild aktiv: Nachlaufzeit“ und „Farbtemperatur und Farbton: Bereich“ |
+| **Steuerung** | **AmbiCam** (Kamera an/aus; einen Schalter „Ambilight“ gibt es hier nicht mehr), Helligkeit, Glättung (Verfahren), Helligkeitsverteilung (−1 bis 1), Dunkelton-Stabilisierung (0 bis 1), Verstärkung ab Helligkeit (0 bis 100), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, **Farbtemperatur** (blau–gelb) und **Farbton** (rot–grün, beide −1 bis 1, wirken live), **LED-Korrektur** (Schalter), Filmbalken erkennen |
+| **Konfiguration** | Knöpfe „Ecken automatisch erkennen“, „Automatisch einmessen“, „Farben automatisch kalibrieren“ und **„LEDs kalibrieren“**, Zahlen „TV Bild aktiv: Nachlaufzeit“ und „Farbtemperatur und Farbton: Bereich“ |
 | **Sensor** | **TV Bild aktiv** (an, solange der Bildschirm etwas zeigt; geht erst nach einer einstellbaren Nachlaufzeit aus, ohne Kamera sofort „aus“), Zahl für die Nachlaufzeit unter „Konfiguration“ |
 | **Diagnose** | Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, Kamera aktiv, Kamera verschoben, Farbprofil passt nicht, WLED erreichbar, Letzter Fehler, Knopf „LED-Seiten prüfen“ |
 
@@ -331,6 +332,8 @@ Nicht im Repository: `camera/config.json`, `camera/config.calibration.json` (ent
 - Lesen des TV-Zustands, Fenster über dem Bildschirmschoner (er läuft weiter), Wiederherstellung von Standby und YouTube im Vollbild.
 
 **Noch nicht an der echten Hardware geprüft:**
+
+- die **LED-Kalibrierung** (Wandlicht um den TV, Korrektur der LED-Farben): nur in der Simulation mit einem bläulichen, nichtlinearen Streifen und Kamerarauschen getestet; ob die Wand bei dir genug Licht bekommt, zeigt die erste Messung
 
 - das Aus- und Wiedereinschalten der Pi-Kamera durch den Schalter „AmbiCam“ (im Betrieb noch nicht ausprobiert)
 - vom Pi-Betrieb nur grob bestätigt: `install.sh` „hat geklappt“ und `update.sh` läuft ohne Passwortabfrage; nicht einzeln geprüft ist der Rückfall bei einem fehlgeschlagenen Update
