@@ -26,7 +26,7 @@ from .letterbox import LetterboxDetector
 from .profilecheck import check_profile, exposure_scale, profile_black
 from .smoothing import OutputStage, Smoother
 from .sources import FrameSource
-from .wled import WledSender, fetch_info, sides_pattern
+from .wled import WledSender, fetch_info, fetch_lit, sides_pattern
 
 log = logging.getLogger("ambicam")
 
@@ -44,6 +44,7 @@ DRIFT_SCREEN_DARK = 30.0  # mean brightness of the rectified screen below which 
 DRIFT_LEDS_DARK = 40.0  # mean of the LEDs' strongest channel (0..255) above which their light on the wall spoils the check
 CAMERA_OFF_DELAY = 3.0  # s with AmbiCam switched off before the camera is really switched off (no restart on a quick on/off)
 CAMERA_IDLE_POLL = 0.5  # s: how often the switched-off camera loop looks whether it should start again (a switch wakes it at once)
+RESUME_AFTER = 0.5  # s the screen has to be bright before a released WLED is taken back (a lamp switched on or a flash is no picture)
 PICTURE_STALE = 3.0  # s without a camera frame: there is no picture to judge any more ("TV Bild aktiv" goes off)
 CAMERA_START_TIMEOUT = 20.0  # s to wait for a camera that is being switched on for a measurement
 
@@ -62,6 +63,8 @@ class Ambilight(threading.Thread):
         self._led_hold: np.ndarray | None = None  # while set, the strip shows exactly this (LED calibration), whatever the camera sees
         self._picture_level = 0.0  # how bright the screen is in the last picture (black level taken off, 0..255)
         self._picture_seen = float("-inf")  # when the screen last showed something (time.monotonic)
+        self.released = False  # WLED is left alone, because the TV shows nothing (setting `wled_release`)
+        self._bright_since: float | None = None  # while released: since when the screen is bright enough to take WLED back
         self._picture_frame_at = float("-inf")  # when the camera last delivered a frame (time.monotonic)
         self._reopen_camera = False  # the camera has to be opened again (a setting that is only read when it opens changed)
         self.last_balance: dict | None = None  # how the last white balance of the camera went (see _balance_on_screen)
@@ -356,11 +359,17 @@ class Ambilight(threading.Thread):
                     or time.monotonic() < self._test_until)
 
     def _leds_light_the_wall(self) -> bool:
-        """The strip is on and clearly lit: its light around the TV shifts the outline that is found in the picture."""
+        """The strip is on and clearly lit: its light around the TV shifts the outline that is found in the picture. (Asks WLED over the
+        network when nothing is being sent: not to be called with the lock held.)"""
         packet = self._last_packet
-        if packet is None or not len(packet) or time.monotonic() - self._last_sent > KEEPALIVE + 1.0:
-            return False  # nothing sent lately: WLED has gone back to its own state
-        return float(packet.max(axis=1).mean()) > DRIFT_LEDS_DARK
+        if packet is None or time.monotonic() - self._last_sent > KEEPALIVE + 1.0:
+            if not self.send_enabled or not self.cfg.wled_host.strip():
+                return False
+            try:
+                return fetch_lit(self.cfg.wled_host)  # nothing sent lately: WLED has gone back to its own state
+            except (OSError, ValueError, TypeError, AttributeError):
+                return False  # not reachable: no power, no light
+        return len(packet) > 0 and float(packet.max(axis=1).mean()) > DRIFT_LEDS_DARK
 
     def check_drift(self) -> dict | None:
         """While the TV is off and the room is lit: does the TV still sit where the corners say?
@@ -599,6 +608,26 @@ class Ambilight(threading.Thread):
             return True
         return time.monotonic() - self._picture_seen < cfg.picture_off_delay_s  # (strictly: a delay of 0 never holds on, whatever the clock's step)
 
+    def _update_release(self, now: float) -> None:
+        """Leave WLED alone while the TV shows nothing, and take it back when there is a picture again (once per camera frame).
+
+        Let go: dark (`picture_threshold`) for `picture_off_delay_s`, as "TV Bild aktiv" does. Take back: brighter than
+        `wled_resume_threshold` for `RESUME_AFTER`. That second threshold is higher on purpose: the light of WLED itself or of the room
+        is reflected by the switched-off screen and must not bring AmbiCam back."""
+        cfg = self.cfg
+        if not cfg.wled_release:
+            self.released, self._bright_since = False, None
+        elif not self.released:
+            if self._picture_level <= cfg.picture_threshold and now - self._picture_seen >= cfg.picture_off_delay_s:
+                self.released, self._bright_since = True, None
+                self.leds = np.zeros_like(self.leds)  # the web page shows what AmbiCam sends: nothing
+        elif self._picture_level <= max(cfg.wled_resume_threshold, cfg.picture_threshold):
+            self._bright_since = None
+        elif self._bright_since is None:
+            self._bright_since = now
+        elif now - self._bright_since >= RESUME_AFTER:
+            self.released, self._bright_since = False, None
+
     def _camera_wanted(self) -> bool:
         return self.cfg.camera_enabled or self._holds > 0
 
@@ -761,6 +790,8 @@ class Ambilight(threading.Thread):
             else:
                 if not cfg.enabled or self.smoother.current is None or now - self._last_target > TARGET_TIMEOUT:
                     return None
+                if cfg.wled_release and self.released:
+                    return None  # without packets WLED goes back to its own state after `wled_timeout_s`
                 current = self.smoother.update(now)
                 packet = self.output.apply(current, self.smoother.settled)
                 self.leds = packet
@@ -791,6 +822,7 @@ class Ambilight(threading.Thread):
             self._picture_level = max(float(rect.mean()) - float(np.mean(cfg.black_level_rgb)), 0.0)
             if self._picture_level > cfg.picture_threshold:
                 self._picture_seen = time.monotonic() if now is None else now
+            self._update_release(time.monotonic() if now is None else now)
             if cfg.letterbox:
                 black_bgr = np.asarray(cfg.black_level_rgb[::-1], dtype=np.int16)
                 corrected = np.clip(rect.astype(np.int16) - black_bgr, 0, 255).astype(np.uint8)
@@ -828,6 +860,7 @@ class Ambilight(threading.Thread):
                            "left": self.layout.left, "zone_of_led": self.led_to_zone.tolist()},
                 "testing": time.monotonic() < self._test_until,
                 "camera_on": not self._camera_off,
+                "wled_released": bool(self.cfg.wled_release and self.released),
                 "picture_active": self.picture_active, "picture_level": round(self._picture_level, 1),
                 "camera_controls": self.source.supports_controls,
                 "camera": {"kind": self.source.kind, "notes": list(self.source.notes),

@@ -205,6 +205,8 @@ class HomeAssistantBridge:
             app.update_config({"smoothing_time_ms": float(value)})
         elif key == "letterbox":
             app.update_config({"letterbox": value.upper() == "ON"})
+        elif key == "wled_release":
+            app.update_config({"wled_release": value.upper() == "ON"})
         elif key == "picture_off_delay":
             app.update_config({"picture_off_delay_s": round(float(value))})  # kept in 0..3600 by the settings
         elif key == "test_sides":
@@ -280,6 +282,8 @@ class HomeAssistantBridge:
                min=0, max=BLUR_LEVELS, step=1, mode="slider", icon="mdi:blur")
         entity("switch", "letterbox", "Filmbalken erkennen", command_topic=cmd("letterbox"),
                state_topic=st("letterbox"), icon="mdi:movie-open-outline")
+        entity("switch", "wled_release", "WLED freigeben ohne TV-Bild", command_topic=cmd("wled_release"),
+               state_topic=st("wled_release"), icon="mdi:led-strip-variant-off")
         entity("button", "test_sides", "LED-Seiten prüfen", command_topic=cmd("test_sides"),
                payload_press="PRESS", entity_category="diagnostic")
         entity("button", "calibrate_corners", "Ecken automatisch erkennen", command_topic=cmd("calibrate_corners"),
@@ -336,6 +340,7 @@ class HomeAssistantBridge:
             "led_blur": str(int(cfg.led_blur)),
             "letterbox": "ON" if cfg.letterbox else "OFF",
             "led_profile_enabled": "ON" if cfg.led_profile_enabled else "OFF",
+            "wled_release": "ON" if cfg.wled_release else "OFF",
             "picture_off_delay": str(int(round(cfg.picture_off_delay_s))),
         }
         for key, value in states.items():

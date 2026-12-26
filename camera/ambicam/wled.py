@@ -82,6 +82,13 @@ class WledSender:
             self._sock = None
 
 
+def fetch_lit(host: str, timeout: float = 2.0) -> bool:
+    """WLED /json/state: is the strip switched on (with its own effect or colour)?"""
+    with urllib.request.urlopen(f"http://{host.strip()}/json/state", timeout=timeout) as r:
+        state = json.load(r)
+    return bool(state.get("on")) and int(state.get("bri") or 0) > 0
+
+
 def fetch_info(host: str, timeout: float = 2.0) -> dict:
     """WLED /json/info: name, version and configured LED count."""
     with urllib.request.urlopen(f"http://{host.strip()}/json/info", timeout=timeout) as r:

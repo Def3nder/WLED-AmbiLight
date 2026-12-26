@@ -148,6 +148,12 @@
         <fieldset><legend>WLED</legend>
           <label>Adresse (IP oder Name)<input name="wled_host" placeholder="192.168.1.50"></label>
           <label>Rückfall nach (s)<input name="wled_timeout_s" type="number" min="1" max="255"></label>
+          <label class="check"><input type="checkbox" name="wled_release"> WLED freigeben, wenn der TV kein Bild zeigt</label>
+          <label>Wieder übernehmen ab Bildhelligkeit (0 bis 255)<input name="wled_resume_threshold" type="number" step="0.5" min="0" max="255"></label>
+          <div class="hint" style="grid-column: 1 / -1; margin: -4px 0 0">
+            Die Kamera läuft weiter, AmbiCam sendet aber nichts mehr, sobald „TV Bild aktiv“ aus geht (Schwelle und Nachlaufzeit unter „Home Assistant“).
+            WLED zeigt dann seinen eigenen Zustand und lässt sich von außen bedienen. Zeigt der TV wieder ein Bild, übernimmt AmbiCam.
+            Schaltet sich das bei ausgeschaltetem TV von selbst ein, spiegelt er Licht: den Wert erhöhen. Jetzt: <span id="releaseLive">–</span></div>
         </fieldset>
         <fieldset><legend>LED-Kette (vom Sofa aus gesehen)</legend>
           <label>Oben<input name="leds_top" type="number" min="0"></label>
@@ -804,7 +810,9 @@ async function poll() {
     const w = $("#wled");
     if (!status.config.wled_host) { w.textContent = "WLED: keine Adresse"; w.className = "chip"; }
     else if (status.wled_error) { w.textContent = "WLED: " + status.wled_error; w.className = "chip bad"; }
+    else if (status.wled_released) { w.textContent = "WLED: freigegeben (kein TV-Bild)"; w.className = "chip"; }
     else { w.textContent = "WLED: " + status.config.wled_host; w.className = "chip ok"; }
+    $("#releaseLive").textContent = `Bildhelligkeit ${Number(status.picture_level).toFixed(1)}` + (status.wled_released ? ", WLED ist freigegeben" : "");
     const mq = $("#mqtt"), ms = status.mqtt;
     mq.hidden = !ms.enabled;
     if (ms.enabled) {

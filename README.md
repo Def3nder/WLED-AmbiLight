@@ -149,7 +149,7 @@ Per MQTT Discovery erscheint ein Gerät **AmbiCam** (Mosquitto-Add-on oder ein a
 
 | Bereich | Einträge |
 |---|---|
-| **Steuerung** | **AmbiCam** (Kamera an/aus; einen Schalter „Ambilight“ gibt es hier nicht mehr), Helligkeit, Glättung (Verfahren), Helligkeitsverteilung (−1 bis 1), Dunkelton-Stabilisierung (0 bis 1), Verstärkung ab Helligkeit (0 bis 100), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, **Farbtemperatur** (blau–gelb) und **Farbton** (rot–grün, beide −1 bis 1, wirken live), **LED-Korrektur** (Schalter), Filmbalken erkennen |
+| **Steuerung** | **AmbiCam** (Kamera an/aus; einen Schalter „Ambilight“ gibt es hier nicht mehr), WLED freigeben ohne TV-Bild, Helligkeit, Glättung (Verfahren), Helligkeitsverteilung (−1 bis 1), Dunkelton-Stabilisierung (0 bis 1), Verstärkung ab Helligkeit (0 bis 100), Glättungszeit, Weichzeichnung (Stufe 0 bis 20), Farbverstärkung, Sättigung, Vibrance, **Farbtemperatur** (blau–gelb) und **Farbton** (rot–grün, beide −1 bis 1, wirken live), **LED-Korrektur** (Schalter), Filmbalken erkennen |
 | **Konfiguration** | Knöpfe „Ecken automatisch erkennen“, „Automatisch einmessen“, „Farben automatisch kalibrieren“ und **„LEDs kalibrieren“**, Zahlen „TV Bild aktiv: Nachlaufzeit“ und „Farbtemperatur und Farbton: Bereich“ |
 | **Sensor** | **TV Bild aktiv** (an, solange der Bildschirm etwas zeigt; geht erst nach einer einstellbaren Nachlaufzeit aus, ohne Kamera sofort „aus“), Zahl für die Nachlaufzeit unter „Konfiguration“ |
 | **Diagnose** | Kamera-Bildrate, Ausgaberate, Verarbeitungszeit, Kamera aktiv, Kamera verschoben, Farbprofil passt nicht, WLED erreichbar, Letzter Fehler, Knopf „LED-Seiten prüfen“ |

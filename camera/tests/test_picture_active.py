@@ -198,6 +198,14 @@ class HomeAssistantTest(unittest.TestCase):
         self.assertTrue(self.broker.wait_for(lambda b: last_of(b, "ambicam/state/picture_active") == "OFF", timeout=4.0),
                         "the sensor must go off with the camera")
 
+    def test_the_release_of_wled_is_a_switch(self):
+        c = self.config_of("switch", "wled_release")
+        self.assertNotIn("entity_category", c)
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/wled_release") == "OFF"))
+        self.broker.inject("ambicam/set/wled_release", "ON")
+        self.assertTrue(self.broker.wait_for(lambda b: b.retained.get("ambicam/state/wled_release") == "ON"))
+        self.assertTrue(self.app.cfg.wled_release)
+
     def test_the_delay_is_a_number_under_configuration(self):
         c = self.config_of("number", "picture_off_delay")
         self.assertEqual((0, 3600, 10, "s", "config"), (c["min"], c["max"], c["step"], c["unit_of_measurement"], c["entity_category"]))

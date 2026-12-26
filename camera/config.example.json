@@ -15,6 +15,8 @@
   "inset_percent": 1.5,
   "letterbox": true,
   "letterbox_delay_s": 3.0,
+  "wled_release": false,
+  "wled_resume_threshold": 8.0,
   "brightness": 0.8,
   "brightness_balance": 0.0,
   "saturation": 1.25,

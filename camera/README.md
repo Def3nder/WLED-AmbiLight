@@ -1025,7 +1025,7 @@ AmbiCam meldet sich per **MQTT Discovery** selbst bei Home Assistant an.
    Dazu Broker-Adresse, Port (1883, mit TLS meist 8883), Benutzer und Passwort eintragen
    und speichern. Oben erscheint „Home Assistant verbunden“.
 3. In Home Assistant taucht das Gerät **AmbiCam** auf, mit:
-   - unter **Steuerung**: **AmbiCam** (Kamera an/aus, siehe unten; den Schalter „Ambilight“ gibt es hier nicht mehr), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
+   - unter **Steuerung**: **AmbiCam** (Kamera an/aus, siehe unten; den Schalter „Ambilight“ gibt es hier nicht mehr), **WLED freigeben ohne TV-Bild** (an/aus), **Helligkeit** (0–100 %), **Glättung** (Verfahren),
      **Helligkeitsverteilung** (Regler −1 bis 1 in 100 Stufen, siehe „Helligkeitsverteilung oben und unten“),
      **Dunkelton-Stabilisierung** (Regler 0 bis 1 in 20 Stufen, siehe „Dunkelton-Stabilisierung“),
      **Glättungszeit**, **Weichzeichnung**, **Farbverstärkung** (Regler 0,5 bis 4 in 0,1er-Schritten),
@@ -1094,6 +1094,19 @@ actions:
     target:
       entity_id: switch.ambicam
 ```
+
+### WLED freigeben, wenn der TV kein Bild zeigt
+
+Mit dieser Option (Standard **aus**) bleibt AmbiCam immer an und gibt nur den LED-Streifen frei. Einschalten in der Weboberfläche unter „WLED“ oder mit dem Schalter
+**WLED freigeben ohne TV-Bild** in Home Assistant.
+
+- **Freigeben:** War der Bildschirm so lange dunkel, wie die Nachlaufzeit von „TV Bild aktiv“ angibt (Standard 120 s), sendet AmbiCam nichts mehr. WLED kehrt nach „Rückfall nach (s)“
+  zu seinem **eigenen Zustand** zurück und lässt sich mit der WLED-App oder Home Assistant bedienen. War WLED dort an, geht dieses Licht an; soll es dunkel bleiben, WLED selbst ausschalten.
+- **Übernehmen:** Ist das Bild eine halbe Sekunde lang heller als **„Wieder übernehmen ab Bildhelligkeit“** (Standard 8), sendet AmbiCam wieder, auch wenn WLED gerade von Hand bedient wird.
+- **Zwei Schwellen:** Ein ausgeschalteter TV spiegelt Raumlicht und das Licht von WLED. Bleibt AmbiCam deshalb hängen, die Live-Anzeige der Bildhelligkeit bei ausgeschaltetem TV ablesen:
+  Gibt es WLED nicht frei, die Schwelle von „TV Bild aktiv“ darüber setzen; übernimmt es von selbst, „Wieder übernehmen ab“ erhöhen.
+- **Helligkeit in WLED:** Je nach WLED-Einstellung gilt die von außen eingestellte Helligkeit auch für das Ambilight. Für gleichbleibende Farben sollte sie dann wieder so stehen wie bei der LED-Kalibrierung.
+- Nach einem Neustart mit dunklem Bildschirm ist WLED sofort frei. Messungen und „LED-Seiten prüfen“ steuern den Streifen auch während der Freigabe.
 
 ## Datenschutz
 
