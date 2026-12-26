@@ -309,6 +309,9 @@ class HomeAssistantBridge:
         # "TV Bild aktiv" shows "off" without a camera (switched off, or no frames because of an error): an automation wants a plain on/off
         entity("binary_sensor", "picture_active", "TV Bild aktiv", state_topic=st("picture_active"), payload_on="ON",
                payload_off="OFF", icon="mdi:television-play")
+        # the number that the thresholds of "TV Bild aktiv" and of the release of WLED are compared with
+        entity("sensor", "picture_level", "Bildhelligkeit", state_topic=st("picture_level"), state_class="measurement",
+               suggested_display_precision=1, entity_category="diagnostic", icon="mdi:brightness-percent")
         entity("number", "picture_off_delay", "TV Bild aktiv: Nachlaufzeit", command_topic=cmd("picture_off_delay"),
                state_topic=st("picture_off_delay"), min=0, max=3600, step=10, mode="box", unit_of_measurement="s",
                entity_category="config", icon="mdi:timer-outline")
@@ -351,6 +354,7 @@ class HomeAssistantBridge:
         if not self.connected:
             return
         s = self.app.stats
+        level = self.app.picture_level
         wled = self.wled_ok
         if wled is None:
             wled = bool(self.app.cfg.wled_host) and self.app.sender.last_error is None
@@ -361,6 +365,7 @@ class HomeAssistantBridge:
             "wled": "ON" if wled else "OFF",
             "camera_on": "ON" if self.app.camera_on else "OFF",
             "picture_active": "ON" if self.app.picture_active else "OFF",
+            "picture_level": "None" if level is None else f"{level:.1f}",  # "None" = "unknown" in Home Assistant
             "camera_moved": "ON" if self.app.drift.get("moved") else "OFF",
             "profile_mismatch": "ON" if self.app.profile_check.get("state") == "mismatch" else "OFF",
             "error": s.get("error") or self.app.sender.last_error or self.app.calibration.get("error") or "keiner",

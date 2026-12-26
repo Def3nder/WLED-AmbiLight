@@ -608,6 +608,13 @@ class Ambilight(threading.Thread):
             return True
         return time.monotonic() - self._picture_seen < cfg.picture_off_delay_s  # (strictly: a delay of 0 never holds on, whatever the clock's step)
 
+    @property
+    def picture_level(self) -> float | None:
+        """"Bildhelligkeit": mean brightness of the screen (0..255, the black level taken off); None without a current camera picture."""
+        if self._camera_off or time.monotonic() - self._picture_frame_at > PICTURE_STALE:
+            return None
+        return self._picture_level
+
     def _update_release(self, now: float) -> None:
         """Leave WLED alone while the TV shows nothing, and take it back when there is a picture again (once per camera frame).
 

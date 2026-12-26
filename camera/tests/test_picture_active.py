@@ -160,6 +160,29 @@ class SettingsTest(unittest.TestCase):
         self.assertIn("status.picture_active", html)
 
 
+class LevelSensorTest(unittest.TestCase):
+    """The sensor "Bildhelligkeit" (with a stand-in for the MQTT client, so it also runs without paho)."""
+
+    def test_the_brightness_is_published_and_unknown_without_a_camera_picture(self):
+        from ambicam.homeassistant import HomeAssistantBridge
+
+        app, sent = make(black_level_rgb=[2.0, 2.0, 2.0]), {}
+        bridge = HomeAssistantBridge(app)
+        bridge._client = type("Client", (), {"publish": lambda self, t, p, qos=0, retain=False: sent.__setitem__(t, p)})()
+        bridge.connected = True
+        bridge.publish_discovery()
+        c = json.loads(sent["homeassistant/sensor/ambicam/picture_level/config"])
+        self.assertEqual(("Bildhelligkeit", "ambicam/state/picture_level", "measurement"), (c["name"], c["state_topic"], c["state_class"]))
+        bridge.publish_sensors()
+        self.assertEqual("None", sent["ambicam/state/picture_level"])  # no frame yet
+        show(app, 42)
+        bridge.publish_sensors()
+        self.assertEqual("40.0", sent["ambicam/state/picture_level"])
+        app._camera_off = True
+        bridge.publish_sensors()
+        self.assertEqual("None", sent["ambicam/state/picture_level"])
+
+
 @unittest.skipUnless(HAVE_PAHO, "paho-mqtt nicht installiert")
 class HomeAssistantTest(unittest.TestCase):
     def setUp(self):

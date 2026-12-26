@@ -1074,6 +1074,8 @@ Eine dunkle Szene, eine Pause oder ein kurzes Schwarz zählen bis dahin noch als
   im Abschnitt „Home Assistant (MQTT)“) und die **Schwelle** (nur Weboberfläche). Dort steht auch eine Live-Zeile mit der aktuellen **Bildhelligkeit**,
   an der du die Schwelle abliest: Zeigt ein schwarzer Bildschirm zum Beispiel 2,5, setzt man die Schwelle auf etwa 5.
   Eine Nachlaufzeit von 0 schaltet mit dem ersten dunklen Bild aus.
+- **Bildhelligkeit in Home Assistant:** Dieselbe Zahl gibt es als Sensor **„Bildhelligkeit“** (Diagnose, 0 bis 255, alle 10 Sekunden). In seinem Verlauf siehst du zum Beispiel, wie viel
+  Tageslicht der ausgeschaltete TV spiegelt. Ohne Kamerabild ist er „unbekannt“.
 - **Ohne Kamera zeigt er „aus“, sofort und ohne die Nachlaufzeit:** wenn der Schalter AmbiCam aus ist, und ebenso, wenn die Kamera wegen eines Fehlers keine Bilder mehr
   liefert (länger als 3 Sekunden kein Bild). Das ist für eine Automation das Einfachste: Ein Zustand „aus“ heißt „es gibt kein Bild“, gleich warum. „Nicht verfügbar“ wird er nur,
   wenn AmbiCam selbst nicht erreichbar ist (Pi aus, Dienst gestoppt).
