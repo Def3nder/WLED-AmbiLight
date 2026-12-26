@@ -83,7 +83,7 @@
         zeigt: Dann das Testbild am TV selbst aufrufen (Test-App → „Testbilder“).</p>
       <div class="row">
         <button class="primary" id="calAuto">Alles automatisch einmessen (per adb)</button>
-        <button id="driftCheck" title="Funktioniert, wenn der TV aus und der Raum hell ist">Auf Verschiebung prüfen</button>
+        <button id="driftCheck" title="Funktioniert, wenn der TV und die LEDs aus sind und der Raum hell ist">Auf Verschiebung prüfen</button>
       </div>
       <div class="row">
         <button class="primary" id="calColors" title="Zeigt ca. 45 Referenzfarben auf dem TV (Grau, Grundfarben, Pastell, Hauttöne, dunkle Farben für dunkle Szenen) und berechnet daraus ein Farbprofil">Farben automatisch kalibrieren (per adb)</button>
@@ -332,26 +332,46 @@ async function api(path, body) {
 function say(text, kind = "") { const m = $("#msg"); m.textContent = text; m.className = kind; }
 
 // --- settings form ---------------------------------------------------------------
-function fillForm(cfg) {
-  const exposure = $("#exposure");
-  if (![...exposure.options].some((o) => o.value === String(cfg.exposure_us))) {  // an unusual value from config.json
-    exposure.add(new Option(`Eigener Wert: ${cfg.exposure_us} µs (1/${Math.round(1e6 / cfg.exposure_us)} s)`, String(cfg.exposure_us)));
+// The form follows the server: `shownValue` holds what each field showed when it last came from there. A field that still shows that is
+// untouched, so it takes over new values (a calibration, Home Assistant, another window) and is NOT sent when saving. Only fields
+// the user really changed are sent; sending them all once wrote old values back over a fresh calibration.
+const shownValue = {};
+const fieldValue = (el) => el.type === "checkbox" ? el.checked : el.value;
+const isEdited = (el) => el.name in shownValue && fieldValue(el) !== shownValue[el.name];
+function setField(el, value) {
+  if (el.type === "checkbox") el.checked = !!value;
+  else {
+    if (el.name === "exposure_us" && ![...el.options].some((o) => o.value === String(value))) {  // an unusual value from config.json
+      el.add(new Option(`Eigener Wert: ${value} µs (1/${Math.round(1e6 / value)} s)`, String(value)));
+    }
+    if (el.value !== String(value)) el.value = String(value);
   }
+  shownValue[el.name] = fieldValue(el);
+}
+function serverValues(cfg) {  // the two white balance fields belong to one setting
+  const g = cfg.colour_gains || [];
+  return g.length === 2 ? {...cfg, colour_gain_red: g[0], colour_gain_blue: g[1]} : cfg;
+}
+function syncForm(cfg) {
+  const values = serverValues(cfg);
   for (const el of $("#settings").elements) {
-    if (!el.name || !(el.name in cfg)) continue;
-    if (el.type === "checkbox") el.checked = !!cfg[el.name];
-    else el.value = String(cfg[el.name]);
+    if (!el.name || !(el.name in values)) continue;
+    const same = fieldValue(el) === (el.type === "checkbox" ? !!values[el.name] : String(values[el.name]));
+    if (!same && (isEdited(el) || el === document.activeElement)) continue;  // the user is at it
+    setField(el, values[el.name]);
   }
+  showModeFields();
+}
+function fillForm(cfg) {
+  syncForm(cfg);
   $("#enabled").checked = cfg.enabled;
   $("#cameraEnabled").checked = cfg.camera_enabled;
-  setColourGains(cfg.colour_gains);
   passwordHint(cfg.mqtt_password_set);
-  showModeFields();
 }
 function passwordHint(isSet) {
   const p = $("#settings").elements.mqtt_password;
-  p.value = ""; p.placeholder = isSet ? "gesetzt – leer lassen = unverändert" : "kein Passwort";
-  $("#settings").elements.mqtt_password_clear.checked = false;
+  setField(p, ""); p.placeholder = isSet ? "gesetzt – leer lassen = unverändert" : "kein Passwort";
+  setField($("#settings").elements.mqtt_password_clear, false);
 }
 function showModeFields() {
   const mode = $("#settings").elements.smoothing_mode.value;
@@ -360,23 +380,29 @@ function showModeFields() {
 $("#settings").elements.smoothing_mode.onchange = showModeFields;
 function setColourGains(g) {
   const f = $("#settings").elements;
-  if (g && g.length === 2) { f.colour_gain_red.value = String(g[0]); f.colour_gain_blue.value = String(g[1]); }
+  if (g && g.length === 2) { setField(f.colour_gain_red, g[0]); setField(f.colour_gain_blue, g[1]); }
 }
-function readForm() {
-  const out = {};
-  for (const el of $("#settings").elements) if (el.name) out[el.name] = el.type === "checkbox" ? el.checked : el.value;
-  const f = $("#settings").elements;  // the two white balance fields belong to one setting
-  if (f.colour_gain_red.value !== "" && f.colour_gain_blue.value !== "") {
+function readChanges() {  // only what the user changed
+  const f = $("#settings").elements, out = {};
+  for (const el of f) if (el.name && isEdited(el)) out[el.name] = fieldValue(el);
+  if (("colour_gain_red" in out || "colour_gain_blue" in out) && f.colour_gain_red.value !== "" && f.colour_gain_blue.value !== "") {
     out.colour_gains = JSON.stringify([Number(f.colour_gain_red.value), Number(f.colour_gain_blue.value)]);
   }
   delete out.colour_gain_red; delete out.colour_gain_blue;
   return out;
 }
 $("#save").onclick = async () => {
+  const f = $("#settings").elements, sent = {};
+  for (const el of f) if (el.name && isEdited(el)) sent[el.name] = fieldValue(el);
+  const changes = readChanges();
+  if (!Object.keys(changes).length) { say("Keine Änderung", "ok"); return; }
   try {
-    const r = await api("/api/config", readForm());
+    const r = await api("/api/config", changes);
+    Object.assign(shownValue, sent);  // saved: these fields follow the server again (it may have limited a value)
     say(r.changed.length ? "Gespeichert: " + r.changed.join(", ") : "Keine Änderung", "ok");
-    const s = await api("/api/status"); passwordHint(s.config.mqtt_password_set);
+    const s = await api("/api/status");
+    if ("mqtt_password" in sent || "mqtt_password_clear" in sent) passwordHint(s.config.mqtt_password_set);
+    syncForm(s.config);
   } catch (e) { say(e.message, "err"); }
 };
 $("#upsideDown").onclick = async () => {
@@ -629,11 +655,8 @@ function pastelRows(list) {
   return `<tr><th>Pastellton</th><th>Gesendet</th><th>Kamera (normiert)</th><th>Verhältnis</th><th></th></tr>${rows}`;
 }
 function syncCameraFields() {
-  const c = status.config;
-  const ex = $("#exposure");
-  if (![...ex.options].some((o) => o.value === String(c.exposure_us))) ex.add(new Option(`Eigener Wert: ${c.exposure_us} µs`, String(c.exposure_us)));
-  ex.value = String(c.exposure_us);
-  for (const name of ["analogue_gain", "usb_gain"]) $("#settings").elements[name].value = String(c[name]);
+  const f = $("#settings").elements;
+  for (const name of ["exposure_us", "analogue_gain", "usb_gain"]) setField(f[name], status.config[name]);
 }
 async function showExposureResult(r) {
   const ch = r.chosen;
@@ -813,7 +836,7 @@ async function poll() {
       fillForm(status.config); formLoaded = true;
       if (status.config.corners.length === 4) pts = status.config.corners.map((p) => [...p]);
       updateHint(); drawOverlay();
-    }
+    } else syncForm(status.config);
     drawLeds();
   } catch (err) { $("#fps").textContent = "keine Verbindung"; }
   setTimeout(poll, 250);

@@ -135,5 +135,81 @@ const document = {{querySelectorAll: () => buttons}};
         self.assertEqual(["disabled", [False]], calls[-1])
 
 
+@unittest.skipUnless(NODE, "Node.js nicht installiert")
+class SettingsFormTest(unittest.TestCase):
+    """Saving sends only what the user changed. Sending every field once wrote old values over a fresh colour calibration."""
+
+    def run_form(self, steps: str) -> list:
+        m = re.search(r"(const shownValue = \{\};.*?)\$\(\"#upsideDown\"\)\.onclick", page(), re.S)
+        self.assertTrue(m, "the code of the settings form was not found in the page")
+        code = f"""
+const calls = [];
+let server = {{exposure_us: 2000, saturation: 1.5, color_profile_enabled: false, smoothing_mode: "off", colour_gains: [2.0, 1.5],
+              mqtt_password_set: true, enabled: true, camera_enabled: true}};
+const say = (text) => calls.push(["say", text]);
+const api = async (url, body) => {{
+  if (url === "/api/status") return {{config: server}};
+  calls.push(["save", body]);
+  server = {{...server, ...body}};
+  delete server.mqtt_password;  // the real server never tells it
+  if (typeof body.colour_gains === "string") server.colour_gains = JSON.parse(body.colour_gains);
+  return {{changed: Object.keys(body)}};
+}};
+const field = (name, type = "number", options = null) => ({{name, type, options, value: "", checked: false,
+  add(o) {{ this.options.push(o); }}}});
+function Option(text, value) {{ this.value = value; }}
+const list = [field("exposure_us", "select-one", [{{value: "1000"}}, {{value: "2000"}}]), field("saturation"),
+  field("color_profile_enabled", "checkbox"), field("smoothing_mode", "select-one", [{{value: "off"}}]), field("colour_gain_red"),
+  field("colour_gain_blue"), field("mqtt_password", "password"), field("mqtt_password_clear", "checkbox"), field("", "button")];
+const f = Object.fromEntries(list.filter((e) => e.name).map((e) => [e.name, e]));
+const elements = Object.assign([...list], f);
+const nodes = {{"#settings": {{elements}}, "#save": {{}}, "#enabled": {{}}, "#cameraEnabled": {{}}}};
+const $ = (s) => nodes[s];
+const document = {{activeElement: null, querySelectorAll: () => []}};
+{m.group(1)}
+(async () => {{
+  fillForm(server);
+  const save = () => nodes["#save"].onclick();
+  {steps}
+  console.log(JSON.stringify(calls));
+}})().catch((e) => {{ console.error(e.stack); process.exit(1); }});
+"""
+        return json.loads(run_node(code))
+
+    def saved(self, calls) -> list:
+        return [c[1] for c in calls if c[0] == "save"]
+
+    def test_only_the_changed_field_is_sent(self):
+        self.assertEqual([{"exposure_us": "1000"}], self.saved(self.run_form('f.exposure_us.value = "1000"; await save();')))
+
+    def test_a_calibration_meanwhile_is_not_overwritten(self):
+        calls = self.run_form("""
+  server = {...server, color_profile_enabled: true, saturation: 1};   // the calibration, the page does not know it yet
+  f.exposure_us.value = "1000"; await save();
+  calls.push(["shows", f.color_profile_enabled.checked, f.saturation.value, server.color_profile_enabled, server.saturation]);""")
+        self.assertEqual([{"exposure_us": "1000"}], self.saved(calls))
+        self.assertEqual(["shows", True, "1", True, 1], calls[-1])
+
+    def test_untouched_fields_follow_the_server_and_edited_or_focused_ones_stay(self):
+        calls = self.run_form("""
+  f.saturation.value = "2"; document.activeElement = f.smoothing_mode;
+  syncForm({...server, saturation: 1, exposure_us: 1234, smoothing_mode: "adaptive", color_profile_enabled: true});
+  calls.push([f.saturation.value, f.exposure_us.value, f.exposure_us.options.length, f.smoothing_mode.value, f.color_profile_enabled.checked]);
+  await save();""")
+        self.assertEqual(["2", "1234", 3, "off", True], calls[0])
+        self.assertEqual([{"saturation": "2"}], self.saved(calls))
+
+    def test_nothing_changed_sends_nothing(self):
+        self.assertEqual([["say", "Keine Änderung"]], self.run_form("await save();"))
+
+    def test_both_white_balance_values_go_together(self):
+        self.assertEqual([{"colour_gains": "[2.2,1.5]"}], self.saved(self.run_form('f.colour_gain_red.value = "2.2"; await save();')))
+
+    def test_a_password_is_sent_once_and_the_field_is_emptied(self):
+        calls = self.run_form('f.mqtt_password.value = "x"; await save(); calls.push(["pw", f.mqtt_password.value]); await save();')
+        self.assertEqual([{"mqtt_password": "x"}], self.saved(calls))
+        self.assertIn(["pw", ""], calls)
+
+
 if __name__ == "__main__":
     unittest.main()

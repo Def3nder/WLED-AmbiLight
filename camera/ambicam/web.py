@@ -195,7 +195,7 @@ def make_handler(app: Ambilight):
                 if path == "/api/drift-check":
                     result = app.check_drift()
                     if result is None:
-                        return self._json(422, {"error": "Prüfung nur möglich, wenn der TV aus und der Raum hell ist"})
+                        return self._json(422, {"error": "Prüfung nur möglich, wenn der TV und die LEDs aus sind, der Raum hell ist und keine Messung läuft"})
                     return self._json(200, {k: v for k, v in result.items() if k != "suggested"})
                 if path == "/api/calibrate":
                     what = body.get("what")

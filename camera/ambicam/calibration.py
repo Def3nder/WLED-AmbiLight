@@ -425,7 +425,7 @@ def run_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0, pr
         })
         if not result["ok"]:
             result["warning"] = "Selbsttest: Randfarben stimmen nicht – Kamerabild und Ecken prüfen"
-        app.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
+        app.reset_drift()
         return result
 
 

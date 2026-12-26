@@ -41,6 +41,7 @@ BALANCE_MEASUREMENTS = 12      # at most so many measurements of the white (two 
 BALANCE_TOLERANCE = 0.02       # red/green and blue/green of the white within 2 % of each other
 BALANCE_MIN_GAIN, BALANCE_MAX_GAIN = 0.3, 8.0
 DRIFT_SCREEN_DARK = 30.0  # mean brightness of the rectified screen below which the TV counts as off
+DRIFT_LEDS_DARK = 40.0  # mean of the LEDs' strongest channel (0..255) above which their light on the wall spoils the check
 CAMERA_OFF_DELAY = 3.0  # s with AmbiCam switched off before the camera is really switched off (no restart on a quick on/off)
 CAMERA_IDLE_POLL = 0.5  # s: how often the switched-off camera loop looks whether it should start again (a switch wakes it at once)
 PICTURE_STALE = 3.0  # s without a camera frame: there is no picture to judge any more ("TV Bild aktiv" goes off)
@@ -160,6 +161,8 @@ class Ambilight(threading.Thread):
             if changed & FLIP_KEYS and "corners" not in changed:
                 self._turn_corners_with_flip(flips_before)
                 changed.add("corners")
+            if "corners" in changed:
+                self.reset_drift()  # what was compared with the old corners says nothing any more
             if changed & {"camera_enabled"}:
                 self._wake.set()  # the camera loop reacts at once
             if "sensor_hdr" in changed and self.source.supports_sensor_hdr:
@@ -202,6 +205,7 @@ class Ambilight(threading.Thread):
     def set_corners(self, corners) -> None:
         ordered = geometry.order_corners(corners)
         self.update_config({"corners": ordered.tolist()})
+        self.reset_drift()  # also when the measurement only confirmed the corners
         self.letterbox.reset()
 
     # --- calibration --------------------------------------------------------------------
@@ -308,8 +312,6 @@ class Ambilight(threading.Thread):
                 self.detect_note = "Weiße Fläche nicht gefunden – suche ohne TV-Testbild."
         if found is not None:
             self.set_corners(found)
-            self.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
-            self._drift_hits = 0
             return found, f"weiß@{exposure}"
         corners, method = geometry.detect_screen_auto(self.capture_average(3))
         if corners is None:
@@ -319,8 +321,6 @@ class Ambilight(threading.Thread):
                     method = f"{method}+lang" if corners is not None else None
         if corners is not None:
             self.set_corners(corners)
-            self.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
-            self._drift_hits = 0
         return corners, method
 
     def capture_average(self, n: int = 5, timeout: float = 5.0) -> np.ndarray:
@@ -344,11 +344,31 @@ class Ambilight(threading.Thread):
                 return self.frame.copy()
         return np.clip(acc / count + 0.5, 0, 255).astype(np.uint8)
 
+    def reset_drift(self) -> None:
+        """The corners were just measured or set: an earlier "camera moved?" is out of date."""
+        with self.lock:
+            self.drift = {"moved": False, "deviation_percent": 0.0, "checked": time.time()}
+            self._drift_hits = 0
+
+    def _measuring(self) -> bool:
+        """A calibration or test is running: test pictures, another exposure or test light on the wall."""
+        return bool(self.calibration.get("running") or self._exposure_boost or self._led_hold is not None
+                    or time.monotonic() < self._test_until)
+
+    def _leds_light_the_wall(self) -> bool:
+        """The strip is on and clearly lit: its light around the TV shifts the outline that is found in the picture."""
+        packet = self._last_packet
+        if packet is None or not len(packet) or time.monotonic() - self._last_sent > KEEPALIVE + 1.0:
+            return False  # nothing sent lately: WLED has gone back to its own state
+        return float(packet.max(axis=1).mean()) > DRIFT_LEDS_DARK
+
     def check_drift(self) -> dict | None:
-        """While the TV is off and the room is lit: does the TV still sit where the corners say?"""
+        """While the TV is off and the room is lit: does the TV still sit where the corners say?
+
+        None = not possible now. Not during a measurement; and while the LEDs light the wall a deviation proves nothing (a match does)."""
         cfg = self.cfg
-        if self._camera_off:
-            return None  # no current picture: nothing to compare
+        if self._camera_off or self._measuring():
+            return None  # no current or no ordinary picture: nothing to compare
         with self.lock:
             frame = None if self.frame is None else self.frame.copy()
             rect = None if self.rect is None else self.rect
@@ -365,10 +385,16 @@ class Ambilight(threading.Thread):
         best = int(np.argmin(deviation))
         percent = deviation[best] / max(width, 1.0) * 100
         moved = percent > cfg.drift_tolerance_percent
-        self._drift_hits = self._drift_hits + 1 if moved else 0
-        self.drift = {"moved": self._drift_hits >= 2, "deviation_percent": round(percent, 2),
-                      "deviation_px": round(deviation[best], 1), "suggested": candidates[best].tolist(),
-                      "checked": time.time()}
+        if moved and self._leds_light_the_wall():
+            return None
+        with self.lock:
+            now_corners = np.asarray(self.cfg.corners, dtype=np.float32)
+            if self._measuring() or not np.array_equal(now_corners, corners):
+                return None  # a measurement started or the corners were set meanwhile: this result is out of date
+            self._drift_hits = self._drift_hits + 1 if moved else 0
+            self.drift = {"moved": self._drift_hits >= 2, "deviation_percent": round(percent, 2),
+                          "deviation_px": round(deviation[best], 1), "suggested": candidates[best].tolist(),
+                          "checked": time.time()}
         if self.drift["moved"] and self._drift_hits == 2:
             log.warning("Kamera verschoben? Abweichung %.1f %% der TV-Breite", percent)
         return self.drift

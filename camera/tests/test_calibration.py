@@ -176,6 +176,49 @@ class DriftTest(unittest.TestCase):
     def test_no_check_while_tv_is_on(self):
         self.assertIsNone(self.app_with(SIM_CORNERS, screen_on=True).check_drift())
 
+    SHIFTED = SIM_CORNERS + np.float32([18, 10])
+
+    def light(self, app, level):
+        app._last_packet = np.full((app.layout.count, 3), level, np.uint8)
+        app._last_sent = time.monotonic()
+
+    def test_no_check_during_a_measurement(self):
+        app = self.app_with(self.SHIFTED)
+        app.calibration = {"running": True, "kind": "leds"}
+        self.assertIsNone(app.check_drift())
+        app.calibration = {"running": False}
+        with app.led_test():
+            self.assertIsNone(app.check_drift())
+        with app.holding_leds():
+            self.assertIsNone(app.check_drift())
+        self.assertEqual(0, app._drift_hits)
+        self.assertIsNotNone(app.check_drift())
+
+    def test_a_deviation_while_the_leds_light_the_wall_is_no_alarm(self):
+        app = self.app_with(self.SHIFTED)
+        self.light(app, 120)
+        self.assertIsNone(app.check_drift())
+        self.assertIsNone(app.check_drift())
+        self.assertFalse(app.drift["moved"])
+        self.light(app, 0)
+        app.check_drift()
+        self.assertTrue(app.check_drift()["moved"])
+
+    def test_a_match_clears_the_warning_even_with_lit_leds(self):
+        app = self.app_with(SIM_CORNERS)
+        app.drift, app._drift_hits = {"moved": True}, 2
+        self.light(app, 120)
+        self.assertFalse(app.check_drift()["moved"])
+
+    def test_set_corners_clear_the_warning_even_if_they_are_the_same(self):
+        for corners in (SIM_CORNERS, self.SHIFTED):
+            app = self.app_with(self.SHIFTED)
+            app.check_drift()
+            self.assertTrue(app.check_drift()["moved"])
+            app.set_corners(corners)
+            self.assertFalse(app.drift["moved"])
+            self.assertEqual(0, app._drift_hits)
+
 
 class CalibrationFlowTest(unittest.TestCase):
     def run_flow(self, upside_down=False):

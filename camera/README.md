@@ -683,6 +683,8 @@ liegen. Das geht, solange der TV aus und der Raum hell ist (mit der normalen Bel
 verlängerte gibt es hier absichtlich nicht, damit die Kamera nicht alle 30 Sekunden umgestellt wird). Weichen die Ecken zweimal
 hintereinander um mehr als 2 % der TV-Breite ab, erscheinen „Kamera verschoben?“ in der
 Weboberfläche und „Kamera verschoben“ in Home Assistant. Dann einfach neu einmessen.
+Während einer Messung wird nicht geprüft. Leuchten die LEDs deutlich, zählt eine Abweichung nicht, weil ihr Licht an der Wand den
+erkannten Rand verschiebt; passt der Rand trotzdem, verschwindet die Meldung. Neu gesetzte oder bestätigte Ecken löschen sie ebenfalls.
 Abschalten lässt sich die Prüfung unter **Ein-Knopf-Einmessen und Überwachung**.
 
 ### Von Hand
@@ -803,6 +805,11 @@ Der Regler hat **100 Stufen** (−1 bis 1 in Schritten von 0,02). Wie er rechnet
 - Die Verteilung wirkt zuletzt (nach Farbkorrektur, Weichzeichnung und Glättung), zusammen mit der Helligkeit, direkt
   auf die LED-Werte. Die Farben bleiben, nur ihre Helligkeit ändert sich. Die „LED-Seiten prüfen“-Anzeige ist davon nicht betroffen.
 - In Home Assistant werden Werte auf ganze Stufen gerundet und auf −1 bis 1 begrenzt.
+
+## Einstellungen speichern
+
+„Einstellungen speichern“ sendet nur die Felder, die du **auf dieser Seite geändert** hast. Alle anderen Felder übernehmen laufend den Stand
+des Pi, auch nach einer Kalibrierung oder einer Änderung in Home Assistant. Die Seite muss dafür nicht neu geladen werden.
 
 ## Filmbalken-Erkennung
 
