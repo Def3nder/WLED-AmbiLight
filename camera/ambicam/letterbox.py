@@ -12,6 +12,7 @@ bottom suddenly light up, or go dark). It never decides on a single frame:
   bottom bar, a dark top of the picture) is no evidence and keeps the layout as it is;
 * bars are either at the top and bottom or at the left and right, never both. Top/bottom always wins; bars at the sides
   are very unlikely, so new (or wider) ones need `SIDE_WEIGHT` times as long an evidence. Removing them is not slowed down;
+* the widest film format is 21:9: wider black bands at the top and bottom are a dark part of the picture, and the bars stop at 21:9;
 * a change must stay the same for a while, a change of less than two rows is ignored, and after a change the
   layout is locked for a while.
 
@@ -28,6 +29,8 @@ import numpy as np
 
 DEADBAND = 2  # rows/columns: smaller changes of a bar are ignored
 SIDE_WEIGHT = 3.0  # bars at the left/right need this many times the evidence (seconds) of bars at the top/bottom
+WIDEST_FILM = 2.4  # "21:9" films are really 2.39:1 or 2.40:1 (21/9 = 2.33 would leave a black row inside the picture)
+MAX_BAR = (1 - (16 / 9) / WIDEST_FILM) / 2  # so a bar at the top/bottom is at most this part of the height of the 16:9 screen (13 %)
 
 
 class LetterboxDetector:
@@ -68,18 +71,20 @@ class LetterboxDetector:
         limit = 0.5 * self.threshold
         return bool(profile[:inner].max() <= limit and profile[len(profile) - inner:].max() <= limit)
 
-    def _decide(self, a: int, b: int, profile: np.ndarray, current: int) -> int:
-        """The bar width the evidence points to for one axis, or `current` when it proves nothing."""
+    def _decide(self, a: int, b: int, profile: np.ndarray, current: int, widest: float = 1.0) -> int:
+        """The bar width the evidence points to for one axis, or `current` when it proves nothing. `widest`: the largest
+        bar there can be, as a part of the length; a wider black band counts as a bar of that size."""
         length = len(profile)
         tol = max(2, int(0.04 * length))
         min_bar = max(2, int(0.04 * length))
         bar = min(a, b)
         symmetric = abs(a - b) <= tol
+        allowed = min(bar, int(round(widest * length)))
         if current > 0 and a <= current - tol and b <= current - tol:
             # picture content inside the bars on BOTH sides: the bars are gone (or smaller)
             return bar if symmetric and bar >= min_bar else 0
-        if symmetric and min_bar <= bar <= self.max_fraction * length and self._black(profile, bar):
-            return bar
+        if symmetric and min_bar <= bar <= self.max_fraction * length and self._black(profile, allowed):
+            return allowed
         if current > 0:
             return current  # one-sided or implausible: a subtitle, a dark top: no proof, keep the bars
         return 0
@@ -108,7 +113,7 @@ class LetterboxDetector:
             self._pending = self._side = None
             return self.rect(w, h)
         cv, ch = self._current
-        candidate = self._one_axis(self._decide(top, bottom, rows, cv), self._decide(left, right, cols, ch), now)
+        candidate = self._one_axis(self._decide(top, bottom, rows, cv, MAX_BAR), self._decide(left, right, cols, ch), now)
         self._consider(candidate, now)
         return self.rect(w, h)
 

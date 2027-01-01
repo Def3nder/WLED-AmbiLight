@@ -230,6 +230,31 @@ class OneAxisTest(unittest.TestCase):
         self.assertAlmostEqual(BAR, rects[-1][1], delta=2)
 
 
+class WidestFormatTest(unittest.TestCase):
+    """Nothing is wider than 21:9 (2.40:1): 14 of the 108 rows at the top and bottom."""
+
+    def test_wider_bands_give_bars_of_21_to_9(self):
+        for bar in (17, 20, 28):
+            rects, _ = feed(LetterboxDetector(), [Scene().film(bar=bar) for _ in range(6 * FPS)])
+            self.assertEqual((0, 14, W, H - 14), rects[-1], bar)
+
+    def test_a_dark_scene_in_a_film_does_not_widen_the_bars(self):
+        scene = Scene()
+        det, _, t = established(scene)
+        rects, _ = feed(det, [scene.film(bar=24) for _ in range(10 * FPS)], t)
+        self.assertEqual(1, len(set(rects)), set(rects))
+
+    def test_narrower_formats_keep_their_own_size(self):
+        rects, _ = feed(LetterboxDetector(), [Scene().film(bar=8) for _ in range(6 * FPS)])
+        self.assertAlmostEqual(8, rects[-1][1], delta=1)
+
+    def test_it_follows_the_size_of_the_picture(self):
+        img = np.zeros((216, 384, 3), np.uint8)
+        img[50:-50] = 120
+        rects, _ = feed(LetterboxDetector(), [img] * (6 * FPS))
+        self.assertEqual((0, 28, 384, 188), rects[-1])
+
+
 class StabilityTest(unittest.TestCase):
     """The reason this was rewritten: the bottom went light and dark again during a film."""
 

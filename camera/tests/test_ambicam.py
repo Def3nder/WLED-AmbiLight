@@ -217,7 +217,7 @@ class LetterboxTest(unittest.TestCase):
         for i in range(12):
             det.update(bars, now=i * 0.1)
         kept = det.update(np.zeros((108, 192, 3), np.uint8), now=1.3)
-        self.assertIn(kept[1], (19, 20))  # the 3×3 blur may take one row
+        self.assertEqual(14, kept[1])  # the black bands are 20 rows, but no film is wider than 21:9
 
 
 class CameraErrorTest(unittest.TestCase):

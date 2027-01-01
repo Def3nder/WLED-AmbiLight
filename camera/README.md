@@ -830,6 +830,8 @@ unten plötzlich hell werden und kurz darauf wieder dunkel. Deshalb entscheidet 
   Richtungen dafür, gewinnt immer oben/unten. Balken links/rechts sind sehr unwahrscheinlich und brauchen deshalb
   **dreimal so lange** (mit 3 Sekunden Trägheit etwa 7,5 statt 2,5 Sekunden), bis sie gesetzt oder breiter werden.
   Entfernt werden sie genauso schnell wie die oben und unten.
+- **Höchstens 21:9.** Breiter ist kein Filmformat. Ist das Schwarz oben und unten breiter, gehört der Rest zum Bild (eine dunkle Szene), und die
+  Balken bleiben bei 21:9 stehen. Gerechnet wird mit 2,40:1, dem echten Format der „21:9“-Filme: je Balken höchstens 13 % der Bildhöhe.
 - **Nur wirklich schwarze Balken.** Der dunkle Teil einer dunklen Szene wird nicht zum Balken.
 - **Stabil und mit Sperre.** Eine Änderung muss danach noch ein Drittel der Trägheit lang gleich bleiben, Änderungen
   von weniger als zwei Zeilen werden ignoriert, und nach einer Änderung ist die Erkennung für die Dauer der Trägheit gesperrt.
