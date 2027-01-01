@@ -46,10 +46,10 @@ def lift_camera(sent, lift=0.55, black=2.0, noise=0.0, seed=1):
 class RealHdrDataTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.profile, cls.report = build_profile(np.array(HDR_MEASURED, float))
+        cls.profile, cls.report = build_profile(np.array(HDR_MEASURED, float), PATCHES[:46])
 
     def test_the_fixture_is_in_the_order_of_the_reference_colors(self):
-        self.assertEqual(len(HDR_MEASURED), len(PATCHES))
+        self.assertEqual(len(HDR_MEASURED), 46)  # the yellows came later, at the end of PATCHES
         gray = [HDR_MEASURED[i][0] for i in GRAY]
         self.assertEqual(gray, sorted(gray))  # the gray ramp rises
 
@@ -132,7 +132,7 @@ class StoredKindsTest(unittest.TestCase):
 
 class PipelineTest(unittest.TestCase):
     def test_the_pipeline_uses_a_stored_brightness_profile(self):
-        profile, report = build_profile(np.array(HDR_MEASURED, float))
+        profile, report = build_profile(np.array(HDR_MEASURED, float), PATCHES[:46])
         cfg = Config(leds_top=4, leds_right=2, leds_bottom=4, leds_left=2, color_profile=make_stored(profile, report),
                      color_profile_enabled=True)
         app = Ambilight(cfg, None, StillSource(np.zeros((10, 10, 3), np.uint8)), send=False)

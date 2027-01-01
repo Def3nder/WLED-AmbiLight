@@ -9,7 +9,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ambicam.colorprofile import PATCHES  # noqa: E402
-from ambicam.ledcal import (LedCorrection, LedFitError, LedModel, chroma_error, correction_from_model, enc, fit_led_model,  # noqa: E402
+from ambicam.ledcal import (LedCorrection, LedFitError, LedModel, LocalAdjust, chroma_error, correction_from_model, enc, fit_led_model,  # noqa: E402
                             lin)
 
 CMD = np.array([p.rgb for p in PATCHES], dtype=float)
@@ -30,19 +30,19 @@ def measure(model=TRUE, noise=0.0, seed=3):
 class FitTest(unittest.TestCase):
     def test_it_finds_the_curve_and_the_colors_of_the_strip(self):
         model, residual = fit_led_model(CMD, measure(), WEIGHTS)
-        self.assertAlmostEqual(TRUE.gamma, model.gamma, delta=0.1)
+        np.testing.assert_allclose(model.gamma, TRUE.gamma, atol=0.1)
         np.testing.assert_allclose(model.matrix, TRUE.matrix, rtol=0.05, atol=0.0015)
         self.assertLess(residual, 0.02)
 
     def test_noise_in_the_measurement_does_not_throw_it_off(self):
         model, _ = fit_led_model(CMD, measure(noise=0.0006), WEIGHTS)
-        self.assertAlmostEqual(TRUE.gamma, model.gamma, delta=0.4)
+        np.testing.assert_allclose(model.gamma, TRUE.gamma, atol=0.4)
         np.testing.assert_allclose(model.matrix.diagonal(), TRUE.matrix.diagonal(), rtol=0.15)
 
     def test_a_strip_that_is_linear_gets_a_gamma_of_one(self):
         linear = LedModel(1.0, TRUE.matrix, TRUE.offset)
         model, _ = fit_led_model(CMD, measure(linear), WEIGHTS)
-        self.assertAlmostEqual(1.0, model.gamma, delta=0.1)
+        np.testing.assert_allclose(model.gamma, 1.0, atol=0.1)
 
     def test_too_little_or_nothing_is_refused_with_a_message(self):
         with self.assertRaises(LedFitError):
@@ -134,6 +134,75 @@ class LiftTest(unittest.TestCase):
         np.testing.assert_allclose(self.corr.lift(full), 1.0)
         steep = correction_from_model(LedModel(2.6, TRUE.matrix, np.zeros(3)))
         np.testing.assert_allclose(steep.lift(CMD), 1.0)
+
+
+class DeadZoneTest(unittest.TestCase):
+    STRIP = LedModel(np.array([1.3, 1.6, 1.4]), TRUE.matrix, np.zeros(3), np.array([0.0, 12.0, 6.0]))
+
+    def test_every_channel_gets_its_own_curve_and_dead_zone(self):
+        model, _ = fit_led_model(CMD, measure(self.STRIP), WEIGHTS)
+        np.testing.assert_allclose(model.gamma, self.STRIP.gamma, atol=0.1)
+        np.testing.assert_allclose(model.dead, self.STRIP.dead, atol=5.0)  # a small one and the gamma stand in for each other
+
+    def test_noise_does_not_invent_a_dead_zone(self):
+        plain = LedModel(self.STRIP.gamma, TRUE.matrix, np.zeros(3))
+        model, _ = fit_led_model(CMD, measure(plain, noise=0.00005), WEIGHTS)
+        self.assertLess(float(model.dead.max()), 3.0)
+
+    def test_small_shares_of_a_colour_are_sent_above_the_dead_zone(self):
+        corr = correction_from_model(self.STRIP)
+        wanted = np.array([[120.0, 100.0, 70.0], [60.0, 50.0, 35.0]])
+        shown = self.STRIP.appearance(corr.apply(wanted))
+        self.assertLess(float(chroma_error(shown, corr.target(wanted), corr.scale).max()), 1.0)
+
+    def test_fading_to_black_has_no_jump(self):
+        corr = correction_from_model(self.STRIP)
+        fade = corr.apply(np.linspace(0, 40, 400)[:, None] * np.array([[1.0, 0.9, 0.7]]))
+        self.assertLess(float(np.abs(np.diff(fade, axis=0)).max()), 2.0)
+        self.assertEqual(0.0, float(fade[0].max()))
+
+    def test_no_led_takes_light_away_even_if_one_gets_weaker_under_load(self):
+        x = CMD / 255.0
+        app = measure(self.STRIP)
+        app[:, 2] *= 1.0 - 0.35 * (x[:, 0] + x[:, 1])
+        model, _ = fit_led_model(CMD, app, WEIGHTS)
+        self.assertGreaterEqual(float(model.matrix.min()), 0.0)
+
+    def test_an_older_correction_with_one_gamma_still_works(self):
+        d = {**correction_from_model(LedModel(1.26, TRUE.matrix, np.zeros(3))).to_dict(), "gamma": 1.26}
+        del d["dead"]
+        corr = LedCorrection.from_dict(d)
+        self.assertAlmostEqual(64.0, float(corr.apply(np.array([[64.0] * 3])).max()), delta=0.5)
+
+
+class LocalAdjustTest(unittest.TestCase):
+    def setUp(self):
+        self.adjust = LocalAdjust([[230, 180, 40], [255, 255, 255]], [[0.0, -0.2, 0.5], [0.0, 0.0, 0.0]])
+
+    def test_it_changes_the_compared_colour_and_leaves_far_ones_alone(self):
+        gold, blue, white = self.adjust.apply([[230, 180, 40], [20, 40, 220], [255, 255, 255]])
+        self.assertAlmostEqual(230.0, gold[0], delta=0.01)
+        self.assertLess(gold[1], 175)
+        self.assertGreater(gold[2], 46)
+        np.testing.assert_allclose(blue, [20, 40, 220], atol=0.5)
+        np.testing.assert_allclose(white, 255, atol=0.5)
+
+    def test_it_costs_no_brightness(self):
+        m = LedModel(1.3, TRUE.matrix, np.zeros(3))
+        plain, tuned = LedCorrection(m.gamma, m.matrix, m.offset), LedCorrection(m.gamma, m.matrix, m.offset, adjust=self.adjust)
+        np.testing.assert_allclose(tuned.apply(CMD).max(axis=1), plain.apply(CMD).max(axis=1), atol=0.01)
+
+    def test_black_stays_black(self):
+        np.testing.assert_array_equal(self.adjust.apply([[0, 0, 0]]), [[0, 0, 0]])
+
+    def test_it_is_stored_with_the_correction(self):
+        m = LedModel(1.3, TRUE.matrix, np.zeros(3))
+        corr = LedCorrection(m.gamma, m.matrix, m.offset, adjust=self.adjust)
+        again = LedCorrection.from_dict(corr.to_dict())
+        np.testing.assert_allclose(again.apply(CMD), corr.apply(CMD), atol=0.05)
+        for broken in ({"points": [[1, 2]], "logs": [[0, 0]]}, {"points": []}, {"points": [[1, 2, 3]], "logs": [[0, 0, float("nan")]]}):
+            with self.assertRaises(LedFitError):
+                LedCorrection.from_dict({**corr.to_dict(), "adjust": broken})
 
 
 class ValidationTest(unittest.TestCase):

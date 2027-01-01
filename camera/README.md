@@ -462,7 +462,7 @@ Hauttönen, auf die das Auge besonders achtet, liegt eine Kamera damit oft daneb
 Sie mischt Farben (ein Rot enthält etwas Grün), staucht die Mitteltöne und hat andere
 Farbprimärwerte als der TV. **„Farben automatisch kalibrieren (per adb)“** misst das aus:
 
-1. Der Pi zeigt per adb nacheinander **46 einfarbige Referenzfarben** auf dem TV:
+1. Der Pi zeigt per adb nacheinander **60 einfarbige Referenzfarben** auf dem TV:
    - 13 Graustufen von Schwarz bis Weiß, im Dunkeln dicht (8, 16, 24, 32), weil dort Schwarzwert, Rauschen und das durchscheinende
      Licht der Hintergrundbeleuchtung entscheiden, wie eine dunkle Szene aussieht
    - die 6 Grund- und Mischfarben (Rot, Grün, Blau, Cyan, Magenta, Gelb)
@@ -473,7 +473,9 @@ Farbprimärwerte als der TV. **„Farben automatisch kalibrieren (per adb)“** 
    - **8 dunkle Farben für dunkle Szenen** („Nacht“: drei Glut-Töne von hellem bis dunklem Orange wie bei Feuer, dunkles Braun,
      tiefes Rot, Nachtblau, Waldgrün, dunkles Violett). Sie sind höher gewichtet, denn das dunkle Ende ist die schwächste Stelle
      des Profils: Filme zeigen solche Farben die meiste Zeit, die helleren Referenzfarben messen sie aber kaum.
-2. Die Kamera misst jede Farbe (Mittelwert aus mehreren Bildern). Das dauert etwa 1 bis 1,5 Minuten.
+   - **14 Gelbtöne** (Zitronen-, Sonnen- und Maisgelb, Bernstein, Gold, Ocker, Oliv, Gelbgrün, Creme, Kerzenlicht, Strohgelb, Sand, Dunkelgelb, Goldbraun),
+     höher gewichtet: Bei Gelb fällt eine Abweichung besonders auf.
+2. Die Kamera misst jede Farbe (Mittelwert aus mehreren Bildern). Das dauert etwa 2 Minuten.
 3. Aus den Paaren „gesendet / gemessen“ entsteht eine **Umrechnung**: eine Kennlinie je
    Farbkanal (aus den Graustufen) und eine 3×3-Farbmatrix (aus allen Farben, Haut- und
    Pastelltöne stärker gewichtet). Sie rechnet „was die Kamera sieht“ in „was der TV
@@ -600,18 +602,22 @@ getönt, seine drei Farben sind nicht die des TV, die Helligkeit folgt dem Wert 
 
 **Knopf „LEDs kalibrieren (per adb)“** (Weboberfläche, und in Home Assistant der Knopf **LEDs kalibrieren** unter „Konfiguration“). **Voraussetzungen:** festgelegte Ecken, ein Farbprofil
 („Farben automatisch kalibrieren“: die Kamera muss Farben richtig sehen), die WLED-Adresse und möglichst die TV-Adresse (adb, damit der TV auf Schwarz gestellt wird). Das Raumlicht sollte gedämpft und
-gleichmäßig sein (ein Wandbild im Dunkeln misst genauer), die Helligkeit in WLED so, wie du sie später verwendest. Die Messung dauert etwa 2 bis 3 Minuten.
+gleichmäßig sein (ein Wandbild im Dunkeln misst genauer), die Helligkeit in WLED so, wie du sie später verwendest. Die Messung dauert geschätzt 4 bis 6 Minuten.
 
 1. Der TV zeigt Vollbild **Schwarz** (er wird danach in den vorherigen Zustand zurückgestellt, wie bei der Farbkalibrierung). Ohne TV-Adresse muss er in dieser Zeit schwarz oder aus sein.
 2. Alle LEDs aus (Bild als Grundlage), dann alle weiß. Daraus wird die **beleuchtete Wandfläche** bestimmt (rund um den TV, ohne den TV selbst) und eine **Belichtung** gesucht, bei der das Wandlicht
    hell genug und nicht abgeschnitten ist (längere Belichtung, wenn das Wandlicht schwach ist; die Belichtung der Einstellungen bleibt unverändert).
-3. Die 46 Referenzfarben der Farbkalibrierung gehen nacheinander auf **alle** LEDs. Zu jeder misst die Kamera das Licht, das **dazukommt** (das Bild mit den LEDs aus wird abgezogen, Raumlicht und TV fallen
+3. Die 60 Referenzfarben der Farbkalibrierung gehen nacheinander auf **alle** LEDs. Zu jeder misst die Kamera das Licht, das **dazukommt** (das Bild mit den LEDs aus wird abgezogen, Raumlicht und TV fallen
    damit heraus) und rechnet es mit dem Farbprofil in die Farbe um, die ein TV zeigen müsste, damit es gleich aussieht.
-4. Aus den Messwerten wird ein einfaches Modell des Streifens angepasst: **ein Gamma** (wie hell der Streifen bei welchem Wert wirklich leuchtet) und **eine 3×3-Matrix** (wie die Wand die drei LED-Farben zeigt).
+4. Aus den Messwerten wird ein einfaches Modell des Streifens angepasst: **eine Kennlinie je LED-Farbe** (Gamma, und bis zu welchem kleinen Wert der Kanal dunkel bleibt) und **eine 3×3-Matrix** (wie die Wand die drei LED-Farben zeigt).
    LED-Licht addiert sich, daher reicht das. Sehr dunkle Farben, die die Kamera nur mit wenigen Stufen misst, bleiben beim Anpassen draußen (die Kurve läuft durch sie hindurch).
 5. Die **Umkehrung** davon ist die Korrektur: Für jede gewünschte Farbe wird der Wert berechnet, den der Streifen bekommen muss, damit die Wand sie zeigt. **Weiß wird neutral:** Der stärkste LED-Kanal läuft voll, die anderen
    so weit gedrosselt, wie es für ein Weiß ohne Farbstich nötig ist. Das **kostet Helligkeit** (der Bericht nennt den Wert, bei einem stark bläulichen Streifen ist es viel); mit dem Regler „Helligkeit“ in Home Assistant lässt sich das ausgleichen.
-6. **Prüfmessung:** 16 Farben (Grautöne, Grundfarben, Pastell, Haut, Glut) werden **mit** der Korrektur gesendet und noch einmal gemessen. Nur wenn diese Farben dann tatsächlich besser sind (Farbabweichung ohne die Helligkeit höchstens 90 % von vorher),
+   Dunkle LED-Farben (bis 96) werden mit bis zu 8-facher Belichtung gemessen, sonst sieht die Kamera sie kaum.
+6. **Direkter Vergleich von TV und Wand** (nur mit TV-Adresse): Der TV zeigt nacheinander die Gelbtöne, die der Streifen erreichen kann, dazu Weiß, Grau und zwei Hauttöne, und die LEDs zeigen dieselbe Farbe.
+   Die Kamera misst den Bildschirm und die Wand (das Licht des TV auf der Wand wird vorher gemessen und abgezogen), und AmbiCam ändert die LEDs in zwei Schritten, bis die Wand zum Bildschirm passt.
+   Ein zweiter Durchgang prüft das Ergebnis. Nur wenn es mindestens 5 % besser ist, wird es als Feinabgleich rund um diese Farben übernommen.
+7. **Prüfmessung:** 21 Farben (Grautöne, Grundfarben, Pastell, Haut, Glut, Gelbtöne) werden **mit** der Korrektur gesendet und noch einmal gemessen. Nur wenn diese Farben dann tatsächlich besser sind (Farbabweichung ohne die Helligkeit höchstens 90 % von vorher),
    wird die Korrektur übernommen. Sonst bleibt alles, wie es war, und der Bericht sagt „Kein Gewinn“.
 
 - **Ergebnis:** Der Bericht zeigt die Farbabweichung der Prüffarben **vorher und nachher** (ΔE ohne Helligkeit, unter 3 kaum sichtbar), das Gamma, wie das Weiß des Streifens aussah (Rot/Grün/Blau in Prozent der stärksten Farbe)

@@ -199,6 +199,14 @@ class PageTextTest(unittest.TestCase):
         for part in ("übernommen", "14.2 → 2.1", "Gamma 2.6", "57 / 100 / 92", "44 %"):
             self.assertIn(part, text)
 
+    def test_the_direct_comparison_is_told_with_its_result(self):
+        r = {"applied": True, "mean": {"before": 14.2, "after": 2.1}, "gamma": 1.4, "white_cast": [1, 1, 1], "white_loss": 0, "warnings": []}
+        text, _ = self.run_text({**r, "compare": {"used": True, "count": 12, "before": 4.1, "after": 1.3}})
+        self.assertIn("12 Farben, vor allem Gelbtöne): ΔE 4.1 → 1.3, übernommen.", text)
+        text, _ = self.run_text({**r, "compare": {"used": False, "count": 12, "before": 1.0, "after": 1.1}})
+        self.assertIn("nicht übernommen", text)
+        self.assertNotIn("direkt verglichen", self.run_text(r)[0])
+
     def test_warnings_turn_it_into_an_error_style_message_and_a_refusal_shows_its_note(self):
         text, kind = self.run_text({"applied": True, "mean": {"before": 9, "after": 2}, "gamma": 2.2, "white_cast": [1, 1, 1], "white_loss": 0,
                                     "warnings": ["Raumlicht geändert"]})

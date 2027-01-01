@@ -68,6 +68,14 @@ def _build_patches() -> tuple[Patch, ...]:
         ("Glut hell", (150, 70, 15)), ("Glut", (96, 44, 10)), ("Glut dunkel", (56, 24, 6)),
         ("Braun dunkel", (64, 40, 24)), ("Rot tief", (72, 10, 10)), ("Nachtblau", (16, 28, 64)),
         ("Waldgrün", (16, 56, 28)), ("Violett dunkel", (56, 24, 72)))]
+    # yellows, from lemon to olive and from cream to dark gold: common in films (lamps, sand, wood, autumn), easily seen when they
+    # are off, and with a single pure yellow above hardly measured. (New colors go to the end: stored measurements keep their order.)
+    out += [Patch(n, "Gelb", rgb, 1.5) for n, rgb in (
+        ("Zitronengelb", (255, 240, 40)), ("Sonnengelb", (255, 215, 0)), ("Bernstein", (255, 190, 0)),
+        ("Gold", (230, 180, 40)), ("Maisgelb", (250, 215, 95)), ("Ocker", (190, 140, 50)),
+        ("Oliv", (120, 115, 40)), ("Gelbgrün", (195, 225, 60)), ("Creme", (255, 245, 215)),
+        ("Kerzenlicht", (255, 200, 110)), ("Strohgelb", (225, 205, 135)), ("Sand", (205, 185, 145)),
+        ("Dunkelgelb", (130, 110, 10)), ("Goldbraun", (75, 60, 15)))]
     return tuple(out)
 
 

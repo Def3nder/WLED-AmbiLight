@@ -86,7 +86,7 @@
         <button id="driftCheck" title="Funktioniert, wenn der TV und die LEDs aus sind und der Raum hell ist">Auf Verschiebung prüfen</button>
       </div>
       <div class="row">
-        <button class="primary" id="calColors" title="Zeigt ca. 45 Referenzfarben auf dem TV (Grau, Grundfarben, Pastell, Hauttöne, dunkle Farben für dunkle Szenen) und berechnet daraus ein Farbprofil">Farben automatisch kalibrieren (per adb)</button>
+        <button class="primary" id="calColors" title="Zeigt ca. 60 Referenzfarben auf dem TV (Grau, Grundfarben, Pastell, Hauttöne, dunkle Farben für dunkle Szenen) und berechnet daraus ein Farbprofil">Farben automatisch kalibrieren (per adb)</button>
         <button id="clearProfile">Farbprofil löschen</button>
       </div>
       <div class="row">
@@ -583,12 +583,14 @@ async function loadProfile() {
   box.hidden = false;
 }
 function ledSummaryText(r) {
+  const compareText = (c) => !c ? "" : ` TV und Wand direkt verglichen (${c.count} Farben, vor allem Gelbtöne): ΔE ${c.before} → ${c.after}` +
+    (c.used ? ", übernommen." : ", kein Gewinn, nicht übernommen.");
   const m = r.mean || {}, warn = (r.warnings || []).join(" · ");
   const cast = (r.white_cast || []).map((v) => Math.round(v * 100)).join(" / ");
   const loss = Math.round((r.white_loss || 0) * 100);
   if (r.applied) {
     return [`LED-Korrektur übernommen: Farbabweichung der Prüffarben ΔE ${m.before} → ${m.after} (Gamma ${r.gamma}). Das Weiß des Streifens hatte Rot/Grün/Blau ${cast} % der stärksten Farbe; ` +
-      `für ein neutrales Weiß gibt er ${loss} % Helligkeit ab.` + (warn ? " " + warn : ""), warn ? "err" : "ok"];
+      `für ein neutrales Weiß gibt er ${loss} % Helligkeit ab.` + compareText(r.compare) + (warn ? " " + warn : ""), warn ? "err" : "ok"];
   }
   return [r.note || ("LED-Korrektur nicht übernommen. " + warn), "err"];
 }

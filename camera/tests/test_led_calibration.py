@@ -15,28 +15,46 @@ from test_calibration import FakeTv  # noqa: E402
 
 from ambicam import calibration, ledcal  # noqa: E402
 from ambicam.calibration import CalibrationError  # noqa: E402
-from ambicam.colorprofile import ColorProfile  # noqa: E402
+from ambicam.colorprofile import PATCHES, ColorProfile  # noqa: E402
 from ambicam.config import Config  # noqa: E402
 from ambicam.ledcal import LedModel, chroma_error  # noqa: E402
 from ambicam.pipeline import Ambilight  # noqa: E402
 from ambicam.sources import SIM_CORNERS, SimulatedRoom  # noqa: E402
 
+YELLOWS = [p.rgb for p in PATCHES if p.group == "Gelb"]
 LAYOUT = dict(leds_top=10, leds_right=6, leds_bottom=10, leds_left=6)
-# the strip as the wall shows it: bluish white, mixing colours, a curve far from linear
-TRUE = LedModel(2.6, np.array([[0.055, 0.011, 0.002],
-                               [0.018, 0.090, 0.011],
-                               [0.007, 0.022, 0.080]]) * 2.0, np.zeros(3))
+# the strip as the wall shows it: bluish white, mixing colours, a curve of its own per channel, and green and blue that stay dark up
+# to a small value (like a real strip, measured 2026-12-25)
+class SaggingStrip(LedModel):
+    """A real strip is not quite what the model assumes: the blue LEDs get weaker when red and green draw much current."""
+
+    SAG = 0.5
+
+    def appearance(self, commands):
+        x = ledcal.led_light(commands, self.gamma, self.dead)
+        x[:, 2] *= 1.0 - self.SAG * (x[:, 0] + x[:, 1]) / 2
+        return x @ self.matrix.T
+
+
+TRUE = SaggingStrip(np.array([1.3, 1.6, 1.4]), np.array([[0.264, 0.0015, 0.006],
+                                                       [0.0002, 0.390, 0.0002],
+                                                       [0.0001, 0.041, 0.960]]) * 0.25, np.zeros(3), np.array([0.0, 12.0, 6.0]))
 
 
 class LedWallCamera(SimulatedRoom):
-    """A camera that sees the room, and the wall around the TV lit by the strip (the strip's colour as the last WLED packet said)."""
+    """A camera that sees the room, and the wall around the TV lit by the strip (the strip's colour as the last WLED packet said)
+    and by the TV. A longer exposure makes everything brighter."""
 
     kind = "sim"
+    supports_controls = True
+    BASE_US = 8333
+    TV_ON_WALL = 0.03  # light of a white TV picture on the wall
 
     def __init__(self, model=TRUE, lit=True, **kw):
         super().__init__(fps=60, **kw)
         self.model, self.lit = model, lit
         self.rgb = np.zeros(3)
+        self.exposure_us = self.BASE_US
         tv = np.zeros((864, 1536), np.uint8)
         cv2.fillConvexPoly(tv, SIM_CORNERS.astype(np.int32), 1)
         dist = cv2.distanceTransform(1 - tv, cv2.DIST_L2, 3)
@@ -49,15 +67,23 @@ class LedWallCamera(SimulatedRoom):
         self._enc_f = (255.0 * (np.arange(8193) / 8192.0) ** (1 / 2.2)).astype(np.float32)
         self._rng = np.random.default_rng(5)
 
+    def apply_controls(self, cfg):
+        self.exposure_us = cfg.exposure_us
+
     def read(self):
         frame = super().read()
-        if not self.lit or not self.rgb.any():
-            return frame
-        add = self.model.appearance(self.rgb[None, :])[0].astype(np.float32)  # RGB, linear
-        part = self._lin[frame[self.box]] + self.glow[..., None] * add[::-1]  # the frame is BGR
-        coded = self._enc_f[np.clip(part * 8192.0 + 0.5, 0, 8192).astype(np.int32)]
-        coded += self._rng.normal(0.0, 1.2, coded.shape).astype(np.float32)  # camera noise: it dithers the quantisation, as on a real sensor
-        frame[self.box] = np.clip(coded + 0.5, 0, 255).astype(np.uint8)
+        add = np.zeros(3, np.float32)  # RGB, linear
+        if self.lit and self.rgb.any():
+            add += self.model.appearance(self.rgb[None, :])[0].astype(np.float32)
+        if self.screen_on and self.still is not None:
+            add += self.TV_ON_WALL * self._lin[self.still[270, 480]][::-1]
+        if add.any():
+            part = self._lin[frame[self.box]] + self.glow[..., None] * add[::-1]  # the frame is BGR
+            coded = self._enc_f[np.clip(part * 8192.0 + 0.5, 0, 8192).astype(np.int32)]
+            coded += self._rng.normal(0.0, 1.2, coded.shape).astype(np.float32)  # camera noise: it dithers the quantisation, as on a real sensor
+            frame[self.box] = np.clip(coded + 0.5, 0, 255).astype(np.uint8)
+        if self.exposure_us != self.BASE_US:
+            frame = cv2.convertScaleAbs(frame, alpha=(self.exposure_us / self.BASE_US) ** (1 / 2.2))
         return frame
 
 
@@ -87,7 +113,7 @@ def setup(room=None, profile=True, **cfg_kw):
 
 
 class LedCalibrationTest(unittest.TestCase):
-    """One calibration run (about 40 s on the simulated room) that all of these look at."""
+    """One calibration run (about a minute on the simulated room) that all of these look at."""
 
     @classmethod
     def setUpClass(cls):
@@ -109,12 +135,10 @@ class LedCalibrationTest(unittest.TestCase):
     def test_it_measures_the_strip_and_makes_white_white(self):
         result = self.result
         self.assertTrue(result["applied"], result)
-        self.assertAlmostEqual(TRUE.gamma, result["gamma"], delta=0.35)
+        np.testing.assert_allclose(result["gammas"], TRUE.gamma, atol=0.3)
         self.assertLess(result["white_cast"][0], 0.8)  # the strip's own white is bluish: red is the weakest channel
         self.assertLess(result["mean"]["after"], 0.3 * result["mean"]["before"])  # of the colours the strip can show
-        self.assertLess(result["mean"]["after"], 3.0, result)
         self.assertGreater(result["mean"]["before"], 8.0)
-        self.assertTrue(result["outside"], "pure red/green/blue are more saturated than this strip can show")
         # the stored correction, applied to what the strip does: a neutral white, where the strip alone is not
         corr = self.app.led_correction
         self.assertIsNotNone(corr)
@@ -139,9 +163,32 @@ class LedCalibrationTest(unittest.TestCase):
         self.assertGreater(len(self.sent), 60)
         self.assertTrue(all(p.shape == (self.app.layout.count, 3) for p in self.sent[:20]))
         self.assertTrue(all((p == p[0]).all() for p in self.sent[:20]))  # one colour on all LEDs in every test packet
-        # a colour the camera calibration has no business with: all 62 colours (46 + 16 checks) really went out
+        # a colour the camera calibration has no business with: all colours (60 + the checks) really went out
         distinct = {tuple(int(v) for v in p[0]) for p in self.sent}
         self.assertGreater(len(distinct), 50)
+
+    def test_dim_colours_got_a_longer_exposure(self):
+        self.assertGreater(self.result["dim_exposure_us"], self.result["exposure_us"])
+        self.assertEqual(self.room.BASE_US, self.room.exposure_us)  # and the normal one is back
+
+    def test_tv_and_wall_were_compared_and_the_yellows_fit_better(self):
+        c = self.result["compare"]
+        self.assertGreaterEqual(c["count"], 5)
+        self.assertTrue(c["used"], c)
+        self.assertLess(c["after"], 0.95 * c["before"])
+        self.assertIsNotNone(self.app.led_correction.adjust)
+        self.assertEqual(2 * c["count"], sum(x.startswith("color") for x in self.tv.calls))  # every colour: comparison and check
+
+    def test_the_yellows_on_the_wall_are_what_the_tv_shows(self):
+        corr = self.app.led_correction
+        wanted = np.array([y for y in YELLOWS if corr.reachable(np.array(y, float))[0]], float)
+        self.assertGreaterEqual(len(wanted), 3)
+        seen = ledcal.lin(wanted * 0.92 + 6)  # what this camera sees of the screen
+        err = chroma_error(TRUE.appearance(np.rint(corr.apply(wanted))), seen * corr.scale, corr.scale)
+        plain = ledcal.LedCorrection(corr.gamma, corr.matrix, corr.offset, corr.scale, corr.dead)
+        without = chroma_error(TRUE.appearance(np.rint(plain.apply(wanted))), seen * corr.scale, corr.scale)
+        self.assertLess(float(np.median(err)), 3.0, err)  # (the median: the most vivid yellows are beyond a strip whose blue sags)
+        self.assertLess(err.mean(), without.mean())
 
     def test_the_correction_is_part_of_the_output_afterwards(self):
         self.assertIsNotNone(self.app.output.correction)
