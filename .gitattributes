@@ -2,3 +2,5 @@
 # (a CR at the end of a line breaks bash: "bad interpreter" / "command not found").
 *.sh text eol=lf
 camera/deploy/*.txt text eol=lf
+# Windows scripts: always CRLF
+*.cmd text eol=crlf
