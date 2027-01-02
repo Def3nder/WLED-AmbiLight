@@ -152,7 +152,7 @@ class WebTest(unittest.TestCase):
     def test_the_profile_for_the_page(self):
         status, data = self.call("/api/led-profile")
         self.assertEqual(200, status)
-        self.assertEqual({"created", "summary", "patches", "enabled"}, set(data))
+        self.assertEqual({"created", "summary", "patches", "enabled", "eye"}, set(data))
         self.assertIs(data["enabled"], True)
         self.call("/api/config", {"led_profile": {}})
         self.assertEqual(404, self.call("/api/led-profile")[0])

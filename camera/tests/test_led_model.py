@@ -9,7 +9,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ambicam.colorprofile import PATCHES  # noqa: E402
-from ambicam.ledcal import (LedCorrection, LedFitError, LedModel, LocalAdjust, chroma_error, correction_from_model, enc, fit_led_model,  # noqa: E402
+from ambicam.ledcal import (EyeAdjust, LedCorrection, LedFitError, LedModel, LocalAdjust, chroma_error, correction_from_model, enc, fit_led_model,  # noqa: E402
                             lin)
 
 CMD = np.array([p.rgb for p in PATCHES], dtype=float)
@@ -203,6 +203,52 @@ class LocalAdjustTest(unittest.TestCase):
         for broken in ({"points": [[1, 2]], "logs": [[0, 0]]}, {"points": []}, {"points": [[1, 2, 3]], "logs": [[0, 0, float("nan")]]}):
             with self.assertRaises(LedFitError):
                 LedCorrection.from_dict({**corr.to_dict(), "adjust": broken})
+
+
+class EyeAdjustTest(unittest.TestCase):
+    GOLD, WHITE, CANDLE, SKIN = [230, 180, 40], [255, 255, 255], [255, 200, 110], [224, 172, 105]
+
+    def corr(self, shifts, points=None):
+        plain = LedCorrection(np.array([1.0, 1.0, 1.16]), TRUE.matrix, np.zeros(3), dead=[0, 13, 4])
+        return plain, plain.with_eye(EyeAdjust(points or [self.GOLD, self.WHITE], shifts))
+
+    def test_more_green_at_gold_and_nothing_at_white_or_blue(self):
+        plain, tuned = self.corr([[0.5, 0.0], [0.0, 0.0]])
+        c = np.array([self.GOLD, self.WHITE, [20, 40, 220], [0, 0, 0]], float)
+        a, b = plain.apply(c), tuned.apply(c)
+        self.assertGreater(b[0, 1] / b[0, 0], 1.3 * a[0, 1] / a[0, 0])
+        np.testing.assert_allclose(b[1:], a[1:], atol=1.0)
+        np.testing.assert_allclose(b.max(axis=1), a.max(axis=1), atol=0.01)  # as bright as before
+
+    def test_blue_can_be_switched_on_where_the_correction_has_it_off(self):
+        plain, tuned = self.corr([[0.0, 0.5], [0.0, 0.0]], [[255, 215, 0], self.WHITE])
+        yellow = np.array([[255.0, 215.0, 0.0]])
+        self.assertEqual(0.0, float(plain.apply(yellow)[0, 2]))
+        self.assertGreater(float(tuned.apply(yellow)[0, 2]), 30.0)
+
+    def test_a_dark_gold_is_shifted_like_a_bright_one(self):
+        eye = EyeAdjust([self.GOLD, self.WHITE], [[0.5, 0.1], [0.0, 0.0]])
+        np.testing.assert_allclose(eye.shift_at(np.array([self.GOLD], float) / 4), eye.shift_at(np.array([self.GOLD], float)), atol=1e-6)
+
+    def test_every_tuned_colour_gets_its_own_value_even_next_to_another(self):
+        eye = EyeAdjust([self.CANDLE, self.SKIN, self.GOLD], [[0.4, 0.0], [0.2, 0.1], [0.6, 0.0]])
+        np.testing.assert_allclose(eye.shift_at(eye.points), eye.shifts, atol=0.04)
+        self.assertEqual((0.2, 0.1), eye.stored(self.SKIN))
+        self.assertEqual((0.0, 0.0), eye.stored([1, 2, 3]))
+
+    def test_it_changes_smoothly_between_the_colours(self):
+        eye = EyeAdjust([self.GOLD, self.CANDLE, self.WHITE], [[0.6, 0.0], [0.3, 0.1], [0.0, -0.2]])
+        t = np.linspace(0, 1, 300)[:, None]
+        for a, b in ((self.GOLD, self.CANDLE), (self.CANDLE, self.WHITE), (self.GOLD, [20, 40, 220])):
+            way = eye.shift_at(np.array(a, float) * (1 - t) + np.array(b, float) * t)
+            self.assertLess(float(np.abs(np.diff(way, axis=0)).max()), 0.03)
+
+    def test_it_is_stored_and_broken_values_are_refused(self):
+        _, tuned = self.corr([[0.5, 0.0], [0.0, -0.3]])
+        np.testing.assert_allclose(LedCorrection.from_dict(tuned.to_dict()).apply(CMD), tuned.apply(CMD), atol=0.1)
+        for broken in ({"points": [[1, 2, 3]], "shifts": [[0]]}, {"points": []}, {"points": [[1, 2, 3]], "shifts": [[0, float("nan")]]}):
+            with self.assertRaises(LedFitError):
+                LedCorrection.from_dict({**tuned.to_dict(), "eye": broken})
 
 
 class ValidationTest(unittest.TestCase):

@@ -141,7 +141,8 @@ def make_handler(app: Ambilight):
                 if not profile:
                     return self._json(404, {"error": "Noch keine LED-Korrektur"})
                 return self._json(200, {"created": profile.get("created"), "summary": profile.get("summary"),
-                                        "patches": profile.get("patches"), "enabled": app.cfg.led_profile_enabled})
+                                        "patches": profile.get("patches"), "enabled": app.cfg.led_profile_enabled,
+                                        "eye": bool(profile.get("eye"))})
             if path == "/api/wled-info":
                 try:
                     return self._json(200, app.wled_info())
@@ -192,6 +193,17 @@ def make_handler(app: Ambilight):
                 if path == "/api/calibrate-leds":
                     calibration.start(app, kind="leds")
                     return self._json(202, {"started": True})
+                if path == "/api/eye-tune":
+                    action, eye = body.get("action"), app.eye_tuning
+                    if action == "start":
+                        eye.start()
+                    elif action == "set":
+                        eye.set(body["index"], body.get("green"), body.get("blue"))
+                    elif action in ("save", "cancel"):
+                        eye.finish(action == "save")
+                    else:
+                        raise ValueError("action = start | set | save | cancel")
+                    return self._json(200, eye.state())
                 if path == "/api/drift-check":
                     result = app.check_drift()
                     if result is None:

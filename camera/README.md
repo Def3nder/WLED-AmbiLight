@@ -635,6 +635,17 @@ gleichmäßig sein (ein Wandbild im Dunkeln misst genauer), die Helligkeit in WL
 - **Stand:** In der Simulation (ein bläulicher, nichtlinearer Streifen an einer Wand, mit Kamerarauschen) macht die Korrektur das Weiß neutral und senkt die Farbabweichung der erreichbaren Prüffarben von etwa 15 auf unter 3. **An einem echten Streifen und
   einer echten Kamera ist sie noch nicht probiert**; ob die Wandfläche bei dir genug Licht bekommt und wie genau die Umrechnung ist, zeigt erst die erste Messung (siehe die Zahlen im Bericht und die Warnungen).
 
+### Gelbtöne nach Auge abgleichen
+
+Die Kamera sieht LED-Licht anders als das Auge, weil LEDs nur in schmalen Farbbereichen leuchten. Passt die Wand für die Kamera zum Bildschirm, kann sie für dich trotzdem zu orange sein.
+Mehr Messen hilft dagegen nicht, der Knopf **„Gelbtöne nach Auge abgleichen (per adb)“** schon. Voraussetzungen: „LEDs kalibrieren“ ist gelaufen, WLED- und TV-Adresse sind eingetragen.
+
+1. Der TV zeigt Gold, die LEDs zeigen dieselbe Farbe. Vom Sofa aus mit dem Handy oder Laptop die Regler **Orange ↔ Grünlich** und **Gelblicher ↔ Bläulicher** verschieben, bis der Farbton der Wand passt.
+2. Dasselbe für Bernstein, Kerzenlicht, „Haut mittel“ und Weiß (Farbe anklicken), dann **„Speichern und beenden“**. „Verwerfen“ oder 15 Minuten ohne Änderung lassen alles, wie es war.
+
+Der Abgleich wirkt auf diese Farben und ähnliche, in jeder Helligkeit; Blau, kräftiges Grün und Rot bleiben unverändert. Er liegt in der LED-Korrektur (und damit in den Sicherungen) und bleibt bei einer
+neuen LED-Kalibrierung erhalten. Zum Entfernen alle Regler auf 0 stellen und speichern.
+
 ### Farben am TV ansehen (Klick auf eine Zeile)
 
 In der Tabelle des Farbprofils und in der Pastell-Tabelle zeigt ein **Klick auf eine Zeile** die Farbe am TV

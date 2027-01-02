@@ -207,14 +207,67 @@ class LocalAdjust:
         return {"points": self.points.round(1).tolist(), "logs": self.logs.round(4).tolist()}
 
 
+EYE_SIGMA = 0.16        # how far (in normalised colour) a colour tuned by eye acts on its neighbours
+EYE_GREEN = 1.2         # slider at +1: green shines exp(1.2) = 3.3 times as much (at -1 a 3.3th)
+EYE_BLUE = 0.8          # slider at +1: so much blue light is added, as a part of the strongest channel
+
+
+class EyeAdjust:
+    """What the user tuned by eye (eyetune.py): per colour a shift of green and of blue, both -1..1.
+
+    It acts on the light of the LEDs (not on the wanted colour, as `LocalAdjust` does): for yellows the blue LED is off, and a factor
+    could never switch it on. At a tuned colour its own shift counts, in between they blend, far away nothing changes. The brightness of
+    a colour does not matter, so a dark gold is shifted like a bright one and dark gray like white."""
+
+    def __init__(self, points, shifts) -> None:
+        self.points, self.shifts = np.asarray(points, dtype=np.float64), np.asarray(shifts, dtype=np.float64)
+        if self.points.ndim != 2 or self.points.shape[1] != 3 or not len(self.points) or self.shifts.shape != (len(self.points), 2):
+            raise LedFitError("LED-Abgleich nach Auge hat die falsche Form")
+        if not (np.isfinite(self.points).all() and np.isfinite(self.shifts).all()):
+            raise LedFitError("LED-Abgleich nach Auge enthält ungültige Zahlen")
+        self.shifts = np.clip(self.shifts, -1.0, 1.0)
+        self._where = self._place(self.points)
+
+    @staticmethod
+    def _place(rgb: np.ndarray) -> np.ndarray:
+        return rgb / np.maximum(rgb.max(axis=1, keepdims=True), 1.0)
+
+    def stored(self, rgb) -> tuple[float, float]:
+        """The shift of a tuned colour (0, 0 when it is not one of them)."""
+        for point, shift in zip(self.points, self.shifts):
+            if np.abs(point - np.asarray(rgb, dtype=np.float64)).max() < 0.5:
+                return float(shift[0]), float(shift[1])
+        return 0.0, 0.0
+
+    def shift_at(self, desired: np.ndarray) -> np.ndarray:
+        d2 = ((self._place(desired)[:, None, :] - self._where[None, :, :]) ** 2).sum(axis=2)
+        share = 1.0 / (d2 + 1e-4) ** 2  # nearly all of it goes to the closest one
+        blend = share @ self.shifts / share.sum(axis=1, keepdims=True)
+        reach = 1.0 - np.prod(1.0 - np.exp(-0.5 * d2 / EYE_SIGMA ** 2), axis=1)
+        return blend * reach[:, None]
+
+    def apply(self, desired: np.ndarray, x: np.ndarray) -> np.ndarray:
+        """LED light (n, 3) in 0..1 for the desired colours → shifted; the strongest channel stays as strong as it was."""
+        shift = self.shift_at(np.clip(np.atleast_2d(np.asarray(desired, dtype=np.float64)), 0.0, 255.0))
+        top = x.max(axis=1)
+        out = x.copy()
+        out[:, 1] *= np.exp(EYE_GREEN * shift[:, 0])
+        out[:, 2] = np.maximum(out[:, 2] + EYE_BLUE * shift[:, 1] * np.abs(shift[:, 1]) * top, 0.0)  # fine in the middle, wide at the ends
+        return out * (top / np.maximum(out.max(axis=1), 1e-12))[:, None]
+
+    def to_dict(self) -> dict:
+        return {"points": self.points.round(1).tolist(), "shifts": self.shifts.round(3).tolist()}
+
+
 class LedCorrection:
     """The inverse of a LedModel for colours: desired TV colours → LED commands."""
 
-    def __init__(self, gamma, matrix, offset, scale: float | None = None, dead=0.0, adjust: LocalAdjust | None = None) -> None:
+    def __init__(self, gamma, matrix, offset, scale: float | None = None, dead=0.0, adjust: LocalAdjust | None = None,
+                 eye: EyeAdjust | None = None) -> None:
         self.gamma, self.dead = _three(gamma), _three(dead)
         self.matrix = np.asarray(matrix, dtype=np.float64)
         self.offset = np.asarray(offset, dtype=np.float64)
-        self.adjust = adjust
+        self.adjust, self.eye = adjust, eye
         if self.matrix.shape != (3, 3) or self.offset.shape != (3,):
             raise LedFitError("LED-Korrektur hat die falsche Form")
         if not all(np.isfinite(v).all() for v in (self.matrix, self.offset, self.gamma, self.dead)):
@@ -267,6 +320,8 @@ class LedCorrection:
         if self.adjust is not None:  # changes the hue only: the strongest LED channel stays as strong as it was
             tuned = self.drive(self.adjust.apply(desired))
             x = tuned * (x.max(axis=1) / np.maximum(tuned.max(axis=1), 1e-12))[:, None]
+        if self.eye is not None:
+            x = self.eye.apply(desired, x)
         dead = self.dead * np.clip(x / RAMP_IN, 0.0, 1.0)
         return dead + (255.0 - dead) * x ** (1.0 / self.gamma)
 
@@ -278,15 +333,23 @@ class LedCorrection:
     def to_dict(self) -> dict:
         d = {"gamma": self.gamma.round(4).tolist(), "dead": self.dead.round(2).tolist(), "matrix": self.matrix.tolist(),
              "offset": self.offset.tolist(), "scale": float(self.scale)}
-        return d if self.adjust is None else {**d, "adjust": self.adjust.to_dict()}
+        if self.adjust is not None:
+            d["adjust"] = self.adjust.to_dict()
+        if self.eye is not None:
+            d["eye"] = self.eye.to_dict()
+        return d
+
+    def with_eye(self, eye: EyeAdjust | None) -> "LedCorrection":
+        return LedCorrection(self.gamma, self.matrix, self.offset, self.scale, self.dead, self.adjust, eye)
 
     @classmethod
     def from_dict(cls, d: dict) -> "LedCorrection":
         """Raises LedFitError (a ValueError) for something that cannot be applied."""
         try:
-            adjust = d.get("adjust")
+            adjust, eye = d.get("adjust"), d.get("eye")
             return cls(d["gamma"], d["matrix"], d["offset"], d.get("scale"), d.get("dead", 0.0),
-                       LocalAdjust(adjust["points"], adjust["logs"]) if adjust else None)
+                       LocalAdjust(adjust["points"], adjust["logs"]) if adjust else None,
+                       EyeAdjust(eye["points"], eye["shifts"]) if eye else None)
         except LedFitError:
             raise
         except (KeyError, TypeError, ValueError) as e:
@@ -714,6 +777,9 @@ def run_led_calibration(app, tv, settle_s: float = 1.5, wake_wait_s: float = 8.0
         import time as _t
 
         stored = {"version": 1, "created": round(_t.time()), **correction.to_dict(), "summary": summary, "patches": patches}
+        if cfg.led_profile.get("eye"):  # what the user tuned by eye is not measured here: it stays
+            stored["eye"] = cfg.led_profile["eye"]
+            result["eye_kept"] = True
         app.update_config({"led_profile": stored, "led_profile_enabled": True})
     else:
         result["note"] = (f"Kein Gewinn: Farbabweichung vorher {summary['mean']['before']}, mit der Korrektur {summary['mean']['after']}. "

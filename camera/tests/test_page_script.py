@@ -211,5 +211,56 @@ const document = {{activeElement: null, querySelectorAll: () => []}};
         self.assertIn(["pw", ""], calls)
 
 
+@unittest.skipUnless(NODE, "Node.js nicht installiert")
+class EyeTuningTest(unittest.TestCase):
+    """The panel for tuning by eye, with a slow stand-in for the server."""
+
+    def run_panel(self, steps: str) -> dict:
+        m = re.search(r"(let eye = \{active: false.*?)\$\(\"#clearLeds\"\)\.onclick", page(), re.S)
+        self.assertTrue(m, "the code of the panel was not found in the page")
+        code = f"""
+const sent = []; let calibrationWasRunning = false;
+const server = {{active: false, index: 0, colours: ["Gold", "Bernstein", "Weiß"].map((name) => ({{name, rgb: [1, 2, 3], green: 0, blue: 0}}))}};
+const say = () => {{}}, rgbCss = () => "", sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const api = async (url, body) => {{
+  sent.push({{...body}}); await sleep(5);
+  if (body.action === "start") server.active = true;
+  if (body.action === "save" || body.action === "cancel") server.active = false;
+  if (body.action === "set") {{ server.index = body.index; const c = server.colours[body.index];
+    if ("green" in body) c.green = body.green; if ("blue" in body) c.blue = body.blue; }}
+  return JSON.parse(JSON.stringify(server));
+}};
+const nodes = {{}};
+const $ = (s) => nodes[s] ??= {{hidden: true, value: "0", children: [], textContent: "",
+  set innerHTML(v) {{ this.children = [...v.matchAll(/<button/g)].map(() => ({{setAttribute(k, x) {{ this[k] = x; }}}})); }}}};
+{m.group(1)}
+(async () => {{
+  await $("#eyeStart").onclick();
+  const move = (g) => {{ $("#eyeGreen").value = String(g); return $("#eyeGreen").oninput(); }};
+  {steps}
+  await sleep(60);
+  console.log(JSON.stringify({{sent, colours: server.colours.map((c) => c.green), index: eye.index, slider: $("#eyeGreen").value,
+    pressed: $("#eyeColours").children.map((b) => b["aria-pressed"]), hidden: $("#eyeBox").hidden}}));
+}})().catch((e) => {{ console.error(e.stack); process.exit(1); }});
+"""
+        return json.loads(run_node(code))
+
+    def test_a_quick_change_of_the_colour_loses_no_slider_value(self):
+        r = self.run_panel("move(10); move(20); move(30); $('#eyeColours').children[1].onclick(); move(-40);")
+        self.assertEqual([0.3, -0.4, 0], r["colours"])
+        self.assertEqual((1, "-40", ["false", "true", "false"]), (r["index"], r["slider"], r["pressed"]))
+        self.assertLess(len(r["sent"]), 6)  # not every position in between is sent
+
+    def test_going_back_to_a_colour_shows_its_value(self):
+        r = self.run_panel("await move(25); await $('#eyeColours').children[2].onclick(); await $('#eyeColours').children[0].onclick();")
+        self.assertEqual((0, "25"), (r["index"], r["slider"]))
+
+    def test_saving_sends_the_last_position_first_and_closes_the_panel(self):
+        r = self.run_panel("move(15); move(50); $('#eyeSave').onclick();")
+        self.assertEqual("save", r["sent"][-1]["action"])
+        self.assertEqual(0.5, r["colours"][0])
+        self.assertTrue(r["hidden"])
+
+
 if __name__ == "__main__":
     unittest.main()

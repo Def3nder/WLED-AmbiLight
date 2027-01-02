@@ -20,6 +20,7 @@ from .colors import ColorPipeline, blur_along_strip, blur_sigma, white_gains, zo
 from .config import CAMERA_KEYS, FLIP_KEYS, Config
 from .darktone import DarkToneStabilizer
 from .layout import balance_weights
+from .eyetune import EyeTuning
 from .ledcal import LedCorrection, LedFitError
 from .whitebalance import balance_gains
 from .letterbox import LetterboxDetector
@@ -93,6 +94,7 @@ class Ambilight(threading.Thread):
         # builds the connection to the TV for the calibration (replaced by a stand-in in tests)
         self.detect_note = ""
         self._camera_off = False  # True while the camera is switched off ("AmbiCam" is off)
+        self.eye_tuning = EyeTuning(self)
         self._holds = 0  # measurements that need the camera even though the ambilight is off
         self._wake = threading.Event()
         self.tv_factory: Callable[[], object] = lambda: calibration.AdbTv(self.cfg.tv_adb_host, self.cfg.adb_path, overlay=self.cfg.tv_overlay)
@@ -883,6 +885,7 @@ class Ambilight(threading.Thread):
                 "profile_check": {**self.profile_check, "black_excess": [round(float(v), 2) for v in self.colors.black_excess],
                                   "scale": round(float(self.colors.input_scale), 3)},
                 "calibration": dict(self.calibration),
+                "eye": self.eye_tuning.state(),
                 "config": self.cfg.public_dict(),
             }
 

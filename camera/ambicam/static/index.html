@@ -46,6 +46,9 @@
   .ok { color: var(--ok); } .warn { color: var(--accent); } .bad { color: var(--bad); }
   #msg { margin-top: 12px; min-height: 1.4em; color: var(--muted); }
   #msg.err { color: var(--bad); } #msg.ok { color: var(--ok); }
+  #eyeBox { margin-top: 12px; padding: 12px; border: 1px solid var(--accent); border-radius: 8px; }
+  #eyeBox label { margin-top: 12px; } #eyeBox input[type=range] { width: 100%; padding: 0; accent-color: var(--accent); }
+  #eyeColours button[aria-pressed=true] { border-color: var(--accent); background: #3a2f12; }
   @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -92,6 +95,21 @@
       <div class="row">
         <button class="primary" id="calLeds" title="Der Streifen zeigt Testfarben, die Kamera misst das Wandlicht um den TV. Daraus entsteht eine Korrektur der LED-Farben (Weiß wird neutral, Mischfarben stimmen). Voraussetzung: Ecken und Farbprofil. Der TV zeigt dabei Schwarz.">LEDs kalibrieren (per adb)</button>
         <button id="clearLeds">LED-Korrektur löschen</button>
+      </div>
+      <div class="row">
+        <button class="primary" id="eyeStart" title="Der TV zeigt Gold, Bernstein, Kerzenlicht, einen Hautton und Weiß, die LEDs zeigen dieselbe Farbe. Du verschiebst zwei Regler, bis die Wand für dein Auge zum Bildschirm passt. Voraussetzung: LEDs kalibriert, TV-Adresse.">Gelbtöne nach Auge abgleichen (per adb)</button>
+      </div>
+      <div id="eyeBox" hidden>
+        <div class="hint">Vergleiche vom Sofa aus die Wand mit dem Bildschirm und verschiebe die Regler, bis der Farbton passt. Die Helligkeit muss nicht gleich sein.
+          Jede Farbe einmal durchgehen, dann speichern. Es ändert sich nur, was diesen Farben ähnlich ist.</div>
+        <div class="row" id="eyeColours" role="group" aria-label="Farbe"></div>
+        <label>Orange ↔ Grünlich <span id="eyeGreenValue"></span><input type="range" id="eyeGreen" min="-100" max="100" step="1"></label>
+        <label>Gelblicher ↔ Bläulicher <span id="eyeBlueValue"></span><input type="range" id="eyeBlue" min="-100" max="100" step="1"></label>
+        <div class="row">
+          <button id="eyeZero">Diese Farbe auf 0</button>
+          <button class="primary" id="eyeSave">Speichern und beenden</button>
+          <button id="eyeCancel">Verwerfen</button>
+        </div>
       </div>
       <details id="ledBox" hidden>
         <summary id="ledSummary"></summary>
@@ -527,6 +545,57 @@ $("#calLeds").onclick = async () => {
   try { await api("/api/calibrate-leds", {}); calibrationWasRunning = true; say("LED-Kalibrierung gestartet …"); }
   catch (e) { say(e.message, "err"); }
 };
+// --- tuning by eye: the TV and the strip show the same colour, two sliders shift the strip ---
+let eye = {active: false, index: 0, colours: []}, eyeBusy = false;
+const eyeQueue = [];
+async function eyeSend(body) {  // in order, one at a time; of several positions of the same colour only the newest is sent
+  const last = eyeQueue[eyeQueue.length - 1];
+  if (last && last.action === "set" && body.action === "set" && last.index === body.index) Object.assign(last, body);
+  else eyeQueue.push(body);
+  if (eyeBusy) return;
+  eyeBusy = true;
+  while (eyeQueue.length) {
+    const next = eyeQueue.shift();
+    try {
+      const state = await api("/api/eye-tune", next);
+      if (!eyeQueue.length) showEye(state, next.action !== "set");
+    } catch (e) { say(e.message, "err"); }
+  }
+  eyeBusy = false;
+}
+function showEye(state, sliders = true) {
+  eye = state;
+  $("#eyeBox").hidden = !eye.active;
+  if (!eye.active) return;
+  const box = $("#eyeColours");
+  if (box.children.length !== eye.colours.length) {
+    box.innerHTML = eye.colours.map((c, i) => `<button data-eye="${i}"><span class="sw" style="background:${rgbCss(c.rgb)}"></span> ${c.name}</button>`).join("");
+    [...box.children].forEach((b, i) => b.onclick = () => eyeChoose(i));
+  }
+  eyeMark();
+  if (sliders) eyeSliders(eye.colours[eye.index]);
+}
+function eyeMark() { [...$("#eyeColours").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === eye.index))); }
+function eyeSliders(c) {
+  $("#eyeGreen").value = String(Math.round(c.green * 100)); $("#eyeBlue").value = String(Math.round(c.blue * 100));
+  eyeLabels();
+}
+function eyeLabels() { $("#eyeGreenValue").textContent = $("#eyeGreen").value; $("#eyeBlueValue").textContent = $("#eyeBlue").value; }
+function eyeMoved() {
+  eyeLabels();
+  const values = {green: Number($("#eyeGreen").value) / 100, blue: Number($("#eyeBlue").value) / 100};
+  Object.assign(eye.colours[eye.index], values);
+  return eyeSend({action: "set", index: eye.index, ...values});
+}
+async function eyeChoose(i) {
+  eye.index = i; eyeMark(); eyeSliders(eye.colours[i]);
+  await eyeSend({action: "set", index: i});
+}
+$("#eyeStart").onclick = async () => { calibrationWasRunning = true; await eyeSend({action: "start"}); };
+$("#eyeGreen").oninput = eyeMoved; $("#eyeBlue").oninput = eyeMoved;
+$("#eyeZero").onclick = () => { $("#eyeGreen").value = "0"; $("#eyeBlue").value = "0"; return eyeMoved(); };
+$("#eyeSave").onclick = () => eyeSend({action: "save"});
+$("#eyeCancel").onclick = () => eyeSend({action: "cancel"});
 $("#clearLeds").onclick = async () => {
   if (!confirm("LED-Korrektur löschen? Die Farben gehen dann wieder unverändert an den Streifen.")) return;
   try { await api("/api/config", {led_profile: {}}); await loadLedProfile(); await loadBackups(); say("LED-Korrektur gelöscht", "ok"); }
@@ -605,7 +674,7 @@ async function loadLedProfile() {
   try { p = await api("/api/led-profile"); } catch (e) { box.hidden = true; return; }
   const s = p.summary || {}, m = s.mean || {};
   const when = p.created ? new Date(p.created * 1000).toLocaleString("de-DE") : "";
-  $("#ledSummary").textContent = `LED-Korrektur von ${when}${p.enabled ? "" : " (ausgeschaltet)"}: Farbabweichung ΔE ${m.before} → ${m.after} · Gamma ${s.gamma} · neutrales Weiß kostet ${Math.round((s.white_loss || 0) * 100)} % Helligkeit`;
+  $("#ledSummary").textContent = `LED-Korrektur von ${when}${p.enabled ? "" : " (ausgeschaltet)"}: Farbabweichung ΔE ${m.before} → ${m.after} · Gamma ${s.gamma} · neutrales Weiß kostet ${Math.round((s.white_loss || 0) * 100)} % Helligkeit${p.eye ? " · nach Auge abgeglichen" : ""}`;
   const rows = (p.patches || []).map((r) => `<tr class="clickrow"><td>${r.name}</td>
     <td><span class="sw" style="background:${rgbCss(r.target)}"></span></td>
     <td><span class="sw" style="background:${rgbCss(r.wall)}"></span></td>
@@ -623,8 +692,8 @@ function showColorResult(r) {
   else say(r.note || ("Profil nicht übernommen. " + warn), "err");
   loadProfile(); loadBackups();
 }
-const KIND_LABEL = {basic: "Einmessen", colors: "Farbkalibrierung", leds: "LED-Kalibrierung", exposure: "Belichtung optimieren", pastel: "Pastell-Prüfung", corners: "Ecken erkennen"};
-const BUSY_BUTTONS = ["#calAuto", "#calColors", "#calLeds", "#calExposure", "#calPastel", "#autodetect"];
+const KIND_LABEL = {basic: "Einmessen", colors: "Farbkalibrierung", leds: "LED-Kalibrierung", exposure: "Belichtung optimieren", pastel: "Pastell-Prüfung", corners: "Ecken erkennen", eye: "Abgleich nach Auge"};
+const BUSY_BUTTONS = ["#calAuto", "#calColors", "#calLeds", "#calExposure", "#calPastel", "#autodetect", "#eyeStart"];
 const setBusy = (b) => BUSY_BUTTONS.forEach((id) => $(id).disabled = b);
 function showCalibration(c) {
   if (c.running) {
@@ -637,6 +706,11 @@ function showCalibration(c) {
   if (c.error) { say(`${KIND_LABEL[c.kind] || "Einmessen"} fehlgeschlagen: ${c.error}`, "err"); return; }
   if (c.kind === "colors") { showColorResult(c.result || {}); return; }
   if (c.kind === "leds") { showLedResult(c.result || {}); return; }
+  if (c.kind === "eye") {
+    const r = c.result || {};
+    say(r.saved ? "Abgleich nach Auge gespeichert. Er wirkt ab jetzt auf alle ähnlichen Farben." : r.idle ? "Abgleich nach Auge beendet: 15 Minuten lang keine Änderung. Nichts gespeichert." : "Abgleich nach Auge verworfen.", r.saved ? "ok" : "");
+    loadLedProfile(); loadBackups(); return;
+  }
   if (c.kind === "exposure") { showExposureResult(c.result || {}); return; }
   if (c.kind === "pastel") { showPastelResult(c.result || {}); return; }
   if (c.kind === "corners") {  // started from Home Assistant: show what the button of this page would have shown
@@ -831,6 +905,7 @@ async function poll() {
     chip.textContent = "Farbprofil passt nicht zur Kamera-Einstellung";
     chip.title = (pc.messages || []).join(" ") + (pc.scale && pc.scale !== 1 ? ` (Ausgleich aktiv: Werte × ${pc.scale})` : "") + " Neu kalibrieren, oder den Ausgleich einschalten.";
     showCalibration(status.calibration || {});
+    if (!eyeBusy && status.eye && (status.eye.active !== eye.active || (eye.active && status.eye.index !== eye.index))) showEye(status.eye);
     const e = $("#err"); e.hidden = !status.stats.error; e.textContent = status.stats.error || "";
     document.querySelectorAll(".camonly").forEach((el) => el.style.display = status.camera_controls ? "" : "none");
     const cam = status.camera || {kind: "other", notes: []};
