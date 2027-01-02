@@ -233,8 +233,8 @@ class EyeAdjustTest(unittest.TestCase):
     def test_every_tuned_colour_gets_its_own_value_even_next_to_another(self):
         eye = EyeAdjust([self.CANDLE, self.SKIN, self.GOLD], [[0.4, 0.0], [0.2, 0.1], [0.6, 0.0]])
         np.testing.assert_allclose(eye.shift_at(eye.points), eye.shifts, atol=0.04)
-        self.assertEqual((0.2, 0.1), eye.stored(self.SKIN))
-        self.assertEqual((0.0, 0.0), eye.stored([1, 2, 3]))
+        self.assertEqual((0.2, 0.1), eye.value_at(self.SKIN))
+        self.assertEqual((0.0, 0.0), eye.value_at([20, 40, 220]))
 
     def test_it_changes_smoothly_between_the_colours(self):
         eye = EyeAdjust([self.GOLD, self.CANDLE, self.WHITE], [[0.6, 0.0], [0.3, 0.1], [0.0, -0.2]])

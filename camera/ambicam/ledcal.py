@@ -232,12 +232,13 @@ class EyeAdjust:
     def _place(rgb: np.ndarray) -> np.ndarray:
         return rgb / np.maximum(rgb.max(axis=1, keepdims=True), 1.0)
 
-    def stored(self, rgb) -> tuple[float, float]:
-        """The shift of a tuned colour (0, 0 when it is not one of them)."""
+    def value_at(self, rgb) -> tuple[float, float]:
+        """The shift of a tuned colour as it was set, of any other what it gets from its neighbours: tuning goes on from there."""
         for point, shift in zip(self.points, self.shifts):
             if np.abs(point - np.asarray(rgb, dtype=np.float64)).max() < 0.5:
                 return float(shift[0]), float(shift[1])
-        return 0.0, 0.0
+        green, blue = self.shift_at(np.atleast_2d(np.asarray(rgb, dtype=np.float64)))[0]
+        return round(float(green), 2), round(float(blue), 2)
 
     def shift_at(self, desired: np.ndarray) -> np.ndarray:
         d2 = ((self._place(desired)[:, None, :] - self._where[None, :, :]) ** 2).sum(axis=2)

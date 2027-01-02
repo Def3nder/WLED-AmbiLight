@@ -15,6 +15,7 @@ from test_calibration import FakeTv  # noqa: E402
 
 from ambicam import calibration, eyetune  # noqa: E402
 from ambicam.calibration import CalibrationError  # noqa: E402
+from ambicam.colorprofile import PATCHES  # noqa: E402
 from ambicam.config import Config  # noqa: E402
 from ambicam.ledcal import LedCorrection  # noqa: E402
 from ambicam.pipeline import Ambilight  # noqa: E402
@@ -76,6 +77,22 @@ class EyeTuningTest(unittest.TestCase):
         self.ended(app)
         self.assertIn("eye", app.cfg.led_profile)
 
+    def test_an_earlier_tuning_with_fewer_colours_goes_on_without_a_jump(self):
+        names = {p.name: p.rgb for p in PATCHES}
+        old = {"points": [names[n] for n in ("Gold", "Bernstein", "Kerzenlicht", "Haut mittel", "Weiß")],
+               "shifts": [[0.15, 0.0], [0.16, 0.0], [0.1, 0.0], [0.11, 0.0], [-0.12, 0.19]]}  # a real one
+        app = self.make(led_profile={**PROFILE, "eye": old})
+        seen = np.array([names[n] for n in eyetune.COLOURS], float)
+        before = app.led_correction.apply(seen)
+        app.eye_tuning.start()
+        colours = app.eye_tuning.state()["colours"]
+        self.assertEqual(9, len(colours))
+        self.assertEqual((-0.12, 0.19), (colours[4]["green"], colours[4]["blue"]))
+        self.assertLess(colours[5]["green"], 0.0)  # cream: a part of what white has
+        app.eye_tuning.finish(True)
+        self.ended(app)
+        np.testing.assert_allclose(app.led_correction.apply(seen), before, atol=4.0)
+
     def test_cancelling_and_idling_change_nothing(self):
         for idle in (False, True):
             app = self.make()
@@ -91,7 +108,8 @@ class EyeTuningTest(unittest.TestCase):
     def test_all_sliders_in_the_middle_remove_the_tuning(self):
         app = self.make(led_profile={**PROFILE, "eye": {"points": [[230, 180, 40]], "shifts": [[0.5, 0.0]]}})
         app.eye_tuning.start()
-        app.eye_tuning.set(0, green=0, blue=0)
+        for i in range(len(eyetune.COLOURS)):
+            app.eye_tuning.set(i, green=0, blue=0)
         app.eye_tuning.finish(True)
         self.ended(app)
         self.assertNotIn("eye", app.cfg.led_profile)

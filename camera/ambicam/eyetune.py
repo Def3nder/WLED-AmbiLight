@@ -22,7 +22,7 @@ from .ledcal import EyeAdjust, LedCorrection, LedFitError
 
 log = logging.getLogger("ambicam.eyetune")
 
-COLOURS = ("Gold", "Bernstein", "Kerzenlicht", "Haut mittel", "Weiß")
+COLOURS = ("Gold", "Bernstein", "Kerzenlicht", "Haut mittel", "Weiß", "Creme", "Pastell Hellblau", "Pastell Rosa", "Pastell Flieder")
 IDLE_S = 900.0  # without a touch for so long the session ends and nothing is saved
 
 
@@ -63,7 +63,7 @@ class EyeTuning:
                 raise calibration.CalibrationError("Der Abgleich nach Auge läuft schon")
             self.colours = []
             for name in COLOURS:
-                green, blue = (0.0, 0.0) if saved is None else saved.stored(by_name[name])
+                green, blue = (0.0, 0.0) if saved is None else saved.value_at(by_name[name])
                 self.colours.append({"name": name, "rgb": list(by_name[name]), "green": green, "blue": blue})
             self._base, self.index, self._finish, self.active = base, 0, None, True
             self._touched = time.monotonic()
